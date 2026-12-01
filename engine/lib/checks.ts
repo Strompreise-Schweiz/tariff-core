@@ -56,7 +56,7 @@ export interface Checks {
     year: number;
     default: boolean;
     status: string;
-    /** Slots of electricity, grid, metering and regional_fees without a tariff. */
+    /** Slots of electricity, grid and metering without a tariff. */
     missing: string[];
     dynamic: string[];
     days: number;

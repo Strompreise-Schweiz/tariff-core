@@ -1,15 +1,15 @@
 /**
- * One day of a product in quarter hours, with every component a customer pays: the day prices of
- * its dynamic tariffs and, from the yearly file, everything else (base prices, metering, fees, and
- * fixed energy or grid prices). The result is the HDN format of chapter 7.4. No Node APIs.
+ * One day of a product in quarter hours, with every component in its total: the day prices of its
+ * dynamic tariffs and, from the yearly file, everything else (base prices, metering, and fixed energy
+ * or grid prices). The result is the HDN format of chapter 7.4. No Node APIs.
  *
  * Rules:
  * - A dynamic tariff contributes what its API sends. A price of the yearly file is added only for a
  *   unit the API does not send: EKZ sends the monthly base in the API, so it is not counted twice.
  * - Units are written as in HDN 7.4: CHF_kWh, CHF_m, and for power CHF_kW_m or CHF_kW_y.
- * - integrated is the sum of the prices per kWh of electricity, grid and regional_fees.
- * - Regional fees that differ by municipality are left out, because the product does not say which
- *   municipality applies. A note says so.
+ * - integrated is the sum of the prices per kWh of electricity and grid, as in HDN.
+ * - Regional fees are not in a day: they depend on the location. The product year lists them by
+ *   canton and municipality, a fixed amount per kWh or month to add to each quarter hour.
  */
 import { compareText } from "./json.ts";
 import { components, QUARTER_HOUR_MS } from "./price-day.ts";
@@ -20,7 +20,7 @@ import type { ComponentPrice, PriceInterval, Product, RegionalTax, SimplePrice, 
 const UNITS: Record<string, string> = {
   "CHF/kWh": "CHF_kWh", "CHF/M": "CHF_m", "CHF/kW/M": "CHF_kW_m", "CHF/kW/Y": "CHF_kW_y", "CHF/kW": "CHF_kW",
 };
-export const SUMMED_IN_INTEGRATED = ["electricity", "grid", "regional_fees"];
+export const SUMMED_IN_INTEGRATED = ["electricity", "grid"];
 export const ORDER = ["electricity", "grid", "regional_fees", "metering", "feed_in", "integrated"];
 
 export type Wall = ReturnType<typeof zurichWall>;

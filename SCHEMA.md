@@ -121,6 +121,11 @@ A component of a product is a tariff id, or an object. Without `basis`, it is de
 `"status": "verified"` on the product means a person checked all other components: they become
 `curated` and need `sourceUrl`.
 
+Regional fees are not a component: they depend on where the customer lives, so they are listed by
+canton and municipality next to the total. Without `regionalFees`, a product lists every
+`regional_fees` tariff of its voltage level. `regionalFees` selects tariffs by id or name, for
+example to leave out a variant for large customers or second meters.
+
 ```jsonc
 "products": [{
   "id": "standard", "name": "EKZ Energie Erneuerbar + EKZ Netz 400ST", "default": true,
@@ -132,10 +137,12 @@ A component of a product is a tariff id, or an object. Without `basis`, it is de
       "options": ["metering-messung-indirekt-netzebene-7", "metering-virtueller-messpunkt"],
       "howToFind": "Depends on the connection. Direct metering is the usual case for a household."
     },
-    "regional_fees": {
-      "tariff": "regional-fees-...-94a342",   // the cantonal fee, in the total
-      "byMunicipality": true                  // or { "tariffNames": [...] } to select the tariffs
-    }
+  },
+  "regionalFees": {                         // optional: without it, every regional fee tariff
+    "tariffs": ["regional-fees-...-94a342"],  // by id, for tariffs with the same name
+    "tariffNames": ["Konzessionsabgabe"],    // by name, combined with tariffs
+    "sourceUrl": "https://...",
+    "note": "The fee above 500 MWh is a variant for large customers."
   }
 }]
 ```
@@ -177,14 +184,14 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
     "components": {                 // each with where its choice comes from, see below
       "electricity": { "tariff": "electricity-...", "basis": "standardBasegroup" },
       "grid": { "tariff": "grid-...", "basis": "only" },
-      "metering": { "tariff": "metering-...", "basis": "suggested", "options": ["metering-..."] },
-      "regional_fees": { "tariff": "regional-fees-...", "basis": "curated", "sourceUrl": "https://...", "byMunicipality": true }
-    }
+      "metering": { "tariff": "metering-...", "basis": "suggested", "options": ["metering-..."] }
+    },
+    "regionalFees": { "tariffs": ["regional-fees-..."] }  // resolved to ids, not in the total
   }],
   "_meta": {                        // ADDED: how the file was built
-    "schemaVersion": "2.0",         // format of this project
+    "schemaVersion": "3.0",         // format of this project
     "vseVersion": "1.0.1",          // VSE definition the file follows
-    "generator": { "name": "tariff-core", "version": "5.0.0", "url": "..." },
+    "generator": { "name": "tariff-core", "version": "6.0.0", "url": "..." },
     "year": 2026,
     "pricesExcludeVat": true,
     "source": [{ "name": "ekz-all", "url": "...", "sha256": "..." }],
@@ -204,7 +211,7 @@ The `from` and `to` values are Swiss wall-clock time and do not change at a cloc
 ## Product year: `data/products/<id>/<year>.json`
 
 Schema: [`schemas/product/v1.schema.json`](schemas/product/v1.schema.json). One file per product and
-year with everything a customer pays, excluding VAT. Short values stay on one line, so a person can
+year with everything a customer pays, excluding VAT: the total, and the regional fees by location. Short values stay on one line, so a person can
 read it.
 
 ```jsonc
@@ -227,24 +234,29 @@ read it.
       "from": "00:00", "to": "23:59",
       "electricity": [{"unit": "CHF_kWh", "value": 0.133}],
       "grid": [{"unit": "CHF_kWh", "value": 0.1098}],
-      "regional_fees": [{"unit": "CHF_kWh", "value": 0.0016}],
-      "total": [{"unit": "CHF_kWh", "value": 0.2444}]
+      "total": [{"unit": "CHF_kWh", "value": 0.2428}]
     }],
     "dynamic": []                   // components whose price per kWh changes daily
   },
   "missing": [],                    // components without a tariff, not in the total
-  "municipalities": [{              // municipal fees, by BFS number: add those of your municipality
-    "number": 12389, "name": "Menzingen", "tariffs": ["regional-fees-..."],
-    "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0049}], "comments": ["..."]
-  }],
+  "regionalFees": {                 // not in the total: add the canton and the municipality
+    "tariffs": ["regional-fees-..."],
+    "cantons": [{
+      "canton": "ZH", "tariffs": ["regional-fees-..."],
+      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0016}]
+    }],
+    "municipalities": [{
+      "number": 12389, "name": "Menzingen", "tariffs": ["regional-fees-..."],
+      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0049}], "comments": ["..."]
+    }]
+  },
   "components": {
     "electricity": { "basis": "standardBasegroup", "tariff": {...} },
     "grid": { "basis": "standardBasegroup", "tariff": {...} },
     "metering": {
       "basis": "suggested", "tariff": {...}, "howToFind": "...",
       "options": [{ "id": "metering-messung-indirekt-netzebene-7", "tariffName": "...", "fixed": [{"unit": "CHF_m", "value": 25}] }]
-    },
-    "regional_fees": { "basis": "suggested", "tariff": {...}, "byMunicipality": true }
+    }
   },
   "_meta": { "tariffs": "tariffs/2026.json", "days": null, "notes": [] }
 }
@@ -262,15 +274,24 @@ read it.
   `status` is `verified` when no component is `suggested`.
 - `options` are the other tariffs of a component a customer may have, such as transformer metering,
   each alone with its prices. The total uses `tariff`.
-- With `byMunicipality`, the municipal fees are not in the total but in `municipalities`, one entry
-  per BFS number as in `municipalityTaxes` of VSE, summed over the selected tariffs. A fee for
-  everybody, such as a cantonal one, stays in the total. `_meta.notes` names the fees in neither.
+- `total` holds `electricity`, `grid` and `metering`: the same for every customer of the product.
+- `regionalFees` holds the fees that depend on the location, from the `regional_fees` tariffs of the
+  product. `cantons` has one entry per canton of `cantonalTaxes`, `municipalities` one per
+  `municipalityNumber` of `municipalityTaxes`, each summed over these tariffs. What a customer pays:
+
+  **total + the entry of their canton + the entry of their municipality**, where an entry exists.
+
+  An entry has monthly prices in `fixed` and the price per kWh in `energy`, or in `windows` if it
+  depends on the time. For a dynamic product it is added to every quarter hour. If several tariffs
+  of the same name have an entry for the same location, `_meta.notes` says so: a person checks that
+  they are not variants, and leaves a variant out with `regionalFees` in the curation.
+- `number` is the `municipalityNumber` of the source. VSE asks for the BFS number, but EKZ and BKW
+  use numbers of their own, so the number only identifies the municipality within the utility.
 - `windows` cuts the time windows of all components into one set, so each window has one price per
   component. Months and weekdays with the same prices are grouped. As in VSE 1.0.1, the day ends at
   `23:59` and a window across midnight is split.
 - A dynamic component has no price per kWh in `windows`: see `dynamic` and the day files in
   `_meta.days`. Its fixed prices are in `fixed`.
-- Regional fees that differ by municipality are left out, `_meta.notes` says so.
 - A year has at most one product with `"default": true` (`several_default_products` is an error).
   None is the warning `no_default_product`. `suggest-products.ts` proposes the pair that the utility
   marks with `standardBasegroup` as the product `standard`.
@@ -284,9 +305,10 @@ hourly value of the API becomes four equal quarter-hour values (HDN 5.3).
 - **`tariffs/<year>/<tariff>/`**: what the API of a dynamic tariff sends, with the corrections of
   `curation/<year>.json` applied. `prices.dynamic.url` of the tariff points to
   `tariffs/current/<tariff>.json`. If several tariffs use the same API, each gets the days.
-- **`products/<id>/<year>/`**: for each product with a dynamic tariff, every component a customer pays per
+- **`products/<id>/<year>/`**: for each product with a dynamic tariff, every component of its total per
   quarter hour. The day prices of its dynamic tariffs, and from the yearly file everything else: base
-  prices, metering, fees, fixed energy or grid prices.
+  prices, metering, fixed energy or grid prices. The regional fees of the location are added from
+  `regionalFees` of the product year.
 
 ```jsonc
 {
@@ -298,7 +320,7 @@ hourly value of the API becomes four equal quarter-hour values (HDN 5.3).
     "components": { "electricity": "...", "grid": "...", "metering": "..." },
     "tariffs": "tariffs/2026.json",
     "year": "products/energie-dynamisch-netz-400d/2026.json",
-    "notes": []                     // what could not be included, such as municipal fees
+    "notes": []                     // what could not be included
   },
   "prices": [{
     "start_timestamp": "2026-11-13T00:00:00+01:00",
@@ -315,12 +337,12 @@ Rules for a product day:
 
 - A dynamic tariff contributes what its API sends. A price of the yearly file is added only for a
   unit the API does not send. EKZ sends the monthly base in the API, so it is not counted twice.
-- `integrated` is the sum of the prices per kWh of `electricity`, `grid` and `regional_fees`. The
+- `integrated` is the sum of the prices per kWh of `electricity` and `grid`, as in HDN. The
   monthly amounts (`CHF_m`) stay separate and are not converted.
 - `metering` is an addition: HDN table 3 has no such type.
 - Power prices are written as `CHF_kW_m` or `CHF_kW_y`.
-- Regional fees that differ by municipality are left out, because a product does not say which
-  municipality applies. `_meta.notes` says so.
+- Regional fees are not in a product day, because they depend on the location. They are a fixed
+  amount per kWh or month: add the entries of `regionalFees` in the product year.
 
 Rules for consumers:
 

@@ -37,10 +37,12 @@ There is no legal requirement for a machine-readable electricity label (EKZ, Jan
 | End date | Date | Date | 2099 at EW Uznach | Blocked, needs curation |
 | Prices vs PDF | | | HT/NT in JSON, single rate in PDF at EW Uznach | Only a person can see this |
 | Several years | Not addressed | One document per utility | 2026 and 2027 in one file at EKZ | Split by year |
-| Municipality no. | 5 digits | `352` | `12389` at EKZ | Any positive integer allowed |
+| Municipality no. | BFS number, 1 to 99999 | `352` | `12389` for Menzingen at EKZ, numbers from 15000 at BKW: not BFS | Any positive integer allowed, used only within the utility |
 | Extra fields | Allowed | | `standardBasegroup`, `url` at EKZ | Kept |
 | Voltage level missing | Required, from 1.0.1 for `grid` only | | Absent on 10 of 22 EKZ tariffs for 2027 (electricity, metering, fees) | Error for `grid`, otherwise allowed, never invented |
 | Same name | "Should be unique" | Repeated across types | Repeated at EKZ | Own `id` |
+| Cantonal fee | `cantonName`: the canton the tariff applies to | | Jura energy fee under `JU` at BKW (Jura only); EKZ promotion fee under `ZH` (all EKZ customers, per its price sheet) | Listed by canton, the visitor chooses |
+| Variants of a fee | Not addressed, `standardBasegroup` false for fees | | Three EKZ tariffs "Gemeinde- und Kantonalabgaben", one only above 500 MWh | Summed per location with a note, curation leaves variants out |
 
 ## Dynamic tariffs
 

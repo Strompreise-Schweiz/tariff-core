@@ -8,8 +8,9 @@ import { readJson } from "./lib/files.ts";
 
 const USAGE = `
 Proposes which tariffs form a product, because the VSE format has no link between electricity,
-grid, metering and regional_fees. It matches on voltage level and customer group and prints
-candidates with status "suggested".
+grid and metering. It matches on voltage level and customer group and prints
+candidates with status "suggested". Regional fees are not part of the proposal: a product lists
+every regional fee tariff of its voltage level, unless regionalFees in curation/<year>.json selects some.
 
 A person checks them against the price sheet, sets "verified" plus sourceUrl and copies them to
 curation/<year>.json.

@@ -2,6 +2,10 @@
  * One year of a product: every component a customer pays, as the tariffs of the yearly file, and
  * their sum. This is the file to read to know what a household pays. No Node APIs.
  *
+ * - total: electricity, grid and metering, the same for every customer of the product.
+ * - regionalFees: the fees by canton and by municipality, as the utility reports them. Not in the
+ *   total: a customer adds the entry of the canton and of the municipality where they live.
+ *
  * - fixed: the monthly prices (CHF_m) of all components and their total.
  * - windows: the prices that depend on the time, per Swiss wall-clock window. The windows of all
  *   components are cut into one set, so each window has one price per component and a total.
@@ -10,12 +14,14 @@
  *   windows: see the day files of the product.
  */
 import { ORDER, yearlyParts, type Parts } from "./compose.ts";
-import { candidates } from "./product-spec.ts";
 import { compareText } from "./json.ts";
 import { MONTHS, WEEKDAYS, windowRanges } from "./rules.ts";
-import type { ComponentPrice, MunicipalityFees, Product, ProductComponents, ProductTotal, ProductWindow, Tariff, TariffType, TimePrice } from "./types.ts";
+import type {
+  CantonFees, ComponentPrice, MunicipalityFees, Product, ProductComponents, ProductSlot, ProductTotal, ProductWindow, RegionalFees, Tariff, TimePrice,
+} from "./types.ts";
 
-export const SLOTS: TariffType[] = ["electricity", "grid", "metering", "regional_fees"];
+/** The components in the total. Regional fees depend on the location: see regionalFees. */
+export const SLOTS: ProductSlot[] = ["electricity", "grid", "metering"];
 const MINUTES_PER_DAY = 1440;
 const FIXED_UNIT = "CHF_m";
 
@@ -144,7 +150,7 @@ export function productTotal(tariffs: Tariff[]): { total: ProductTotal; notes: s
     total: {
       fixed: written(fixed),
       windows: windows(tariffs, notes),
-      dynamic: tariffs.filter((t) => t.tariffForm === "dynamic").map((t) => t.tariffType),
+      dynamic: tariffs.filter((t) => t.tariffForm === "dynamic").map((t) => t.tariffType as ProductSlot),
     },
     notes: [...notes].sort(compareText),
   };
@@ -153,7 +159,7 @@ export function productTotal(tariffs: Tariff[]): { total: ProductTotal; notes: s
 const ALL_MONTHS = MONTHS.length;
 const ALL_WEEKDAYS = WEEKDAYS.length;
 
-/** The total of one tariff or municipality alone, as short as possible: one price if it applies all the time. */
+/** The total of one tariff or location alone, as short as possible: one price if it applies all the time. */
 function alone(tariffs: Tariff[], notes: Set<string>): { fixed: ComponentPrice[]; energy?: ComponentPrice[]; windows?: ProductWindow[] } {
   const { total, notes: own } = productTotal(tariffs);
   own.forEach((note) => notes.add(note));
@@ -166,55 +172,98 @@ function alone(tariffs: Tariff[], notes: Set<string>): { fixed: ComponentPrice[]
   return { fixed, ...(windows.length ? { windows } : {}) };
 }
 
-/** The municipal fees of each municipality, from the regional fee tariffs the product selects. */
-function municipalities(selected: Tariff[], notes: Set<string>): MunicipalityFees[] {
-  const byNumber = new Map<number, { name: string; tariffs: Tariff[]; comments: Set<string> }>();
-  for (const tariff of selected) {
-    for (const tax of tariff.prices.municipalityTaxes ?? []) {
-      if (typeof tax.municipalityNumber !== "number") continue;
-      const entry = byNumber.get(tax.municipalityNumber) ?? { name: tax.municipalityName ?? "", tariffs: [], comments: new Set<string>() };
-      // The tariff with this one municipality only, so it is counted for this municipality alone.
-      entry.tariffs.push({ ...tariff, prices: { municipalityTaxes: [tax] } });
-      if (typeof tax.municipalityComment === "string" && tax.municipalityComment.trim()) entry.comments.add(tax.municipalityComment.trim());
-      byNumber.set(tax.municipalityNumber, entry);
+interface Location {
+  /** Each tariff with this one location only, so it is counted for this location alone. */
+  tariffs: Tariff[];
+  comments: Set<string>;
+}
+
+/** The entries of the fee tariffs per location, such as per canton. */
+function byLocation<K>(fees: Tariff[], entries: (tariff: Tariff) => { key: K | undefined; prices: Tariff["prices"]; comment: unknown }[]): Map<K, Location> {
+  const result = new Map<K, Location>();
+  for (const tariff of fees) {
+    for (const { key, prices, comment } of entries(tariff)) {
+      if (key === undefined) continue;
+      const location = result.get(key) ?? { tariffs: [], comments: new Set<string>() };
+      location.tariffs.push({ ...tariff, prices });
+      if (typeof comment === "string" && comment.trim()) location.comments.add(comment.trim());
+      result.set(key, location);
     }
   }
-  return [...byNumber].map(([number, entry]): MunicipalityFees => ({
-    number,
-    name: entry.name,
-    tariffs: [...new Set(entry.tariffs.map((t) => t.id))].sort(compareText),
-    ...alone(entry.tariffs, notes),
-    ...(entry.comments.size ? { comments: [...entry.comments].sort(compareText) } : {}),
-  })).sort((a, b) => compareText(a.name, b.name) || a.number - b.number);
+  return result;
+}
+
+/** One location: its tariffs, its fees summed over them, and the comments of the utility. */
+function locationFees(location: Location, label: string, notes: Set<string>) {
+  const ids = [...new Set(location.tariffs.map((t) => t.id))].sort(compareText);
+  // Different fees, such as a concession and an energy fee, add up. Tariffs of the same name may be variants.
+  for (const [name, same] of Map.groupBy(location.tariffs, (t) => t.tariffName)) {
+    const sameIds = [...new Set(same.map((t) => t.id))].sort(compareText);
+    if (sameIds.length > 1) notes.add(`${label}: ${sameIds.length} tariffs named ${name} are added up (${sameIds.join(", ")}), check that they are not variants`);
+  }
+  return {
+    tariffs: ids,
+    ...alone(location.tariffs, notes),
+    ...(location.comments.size ? { comments: [...location.comments].sort(compareText) } : {}),
+  };
+}
+
+/**
+ * The fees of each canton and each municipality, from the regional fee tariffs of the product. Each
+ * location sums the entries of all these tariffs: a customer adds the entry of the canton and the
+ * entry of the municipality, if there is one.
+ */
+export function regionalFeesOf(selected: Tariff[], notes: Set<string>): Pick<RegionalFees, "cantons" | "municipalities"> {
+  const cantons = byLocation(selected, (tariff) => (tariff.prices.cantonalTaxes ?? []).map((tax) => ({
+    key: typeof tax.cantonName === "string" ? tax.cantonName : undefined,
+    prices: { cantonalTaxes: [tax] },
+    comment: tax.cantonComment,
+  })));
+  const municipalities = byLocation(selected, (tariff) => (tariff.prices.municipalityTaxes ?? []).map((tax) => ({
+    key: typeof tax.municipalityNumber === "number" ? tax.municipalityNumber : undefined,
+    prices: { municipalityTaxes: [tax] },
+    comment: tax.municipalityComment,
+  })));
+  const names = new Map(selected.flatMap((t) => (t.prices.municipalityTaxes ?? []).map((tax) => [tax.municipalityNumber, tax.municipalityName ?? ""] as const)));
+  for (const { id, prices } of selected) {
+    // A price outside the cantonal and municipal fees has no location. No source has one so far.
+    const other = [prices.base?.price ? "base" : "", prices.energy?.length ? "energy" : "", prices.power?.length ? "power" : ""].filter(Boolean);
+    if (other.length) notes.add(`${id}: ${other.join(", ")} of a regional fee tariff left out, only cantonal and municipal fees are listed`);
+  }
+  return {
+    cantons: [...cantons].map(([canton, location]): CantonFees => ({ canton, ...locationFees(location, canton, notes) }))
+      .sort((a, b) => compareText(a.canton, b.canton)),
+    municipalities: [...municipalities].map(([number, location]): MunicipalityFees => ({
+      number,
+      name: names.get(number) ?? "",
+      ...locationFees(location, `${names.get(number) ?? ""} (${number})`, notes),
+    })).sort((a, b) => compareText(a.name, b.name) || a.number - b.number),
+  };
 }
 
 export interface ProductYear {
   components: ProductComponents;
-  missing: TariffType[];
-  municipalities: MunicipalityFees[];
+  missing: ProductSlot[];
+  regionalFees: RegionalFees;
   total: ProductTotal;
   notes: string[];
 }
 
-/** A product of a year: its components with options, the total, and the municipal fees. */
+/** A product of a year: its components with options, the total, and the regional fees by location. */
 export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
   const byId = new Map(tariffs.map((t) => [t.id, t]));
   const notes = new Set<string>();
-  const level = product.components.grid?.tariff ? byId.get(product.components.grid.tariff)?.customerVoltageLevel : undefined;
   const components: ProductComponents = {};
-  const missing: TariffType[] = [];
+  const missing: ProductSlot[] = [];
   const inTotal: Tariff[] = [];
-  let listed: MunicipalityFees[] = [];
   for (const slot of SLOTS) {
     const spec = product.components[slot];
     const tariff = spec?.tariff ? byId.get(spec.tariff) : undefined;
-    if (!spec || (!tariff && !spec.byMunicipality)) {
+    if (!spec || !tariff) {
       missing.push(slot);
       continue;
     }
-    // Municipal fees listed per municipality are not in the total, also those of the tariff in the total.
-    const perMunicipality = slot === "regional_fees" && spec.byMunicipality;
-    if (tariff) inTotal.push(perMunicipality ? { ...tariff, prices: { ...tariff.prices, municipalityTaxes: undefined } } : tariff);
+    inTotal.push(tariff);
     const options = (spec.options ?? []).map((id) => byId.get(id)).filter((t): t is Tariff => t !== undefined).map((option) => {
       const { fixed, energy, windows: own } = alone([option], notes);
       return { id: option.id, tariffName: option.tariffName, ...(option.comment ? { comment: option.comment } : {}), fixed, ...(energy ? { energy } : {}), ...(own ? { windows: own } : {}) };
@@ -225,20 +274,17 @@ export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
       tariff,
       howToFind: spec.howToFind,
       ...(options.length ? { options } : {}),
-      byMunicipality: spec.byMunicipality,
     };
-    if (slot === "regional_fees" && spec.byMunicipality) {
-      const names = typeof spec.byMunicipality === "object" ? spec.byMunicipality.tariffNames : undefined;
-      const fees = candidates(tariffs, "regional_fees", level);
-      const selected = fees.filter((t) => t.prices.municipalityTaxes?.length && (!names || names.includes(t.tariffName)));
-      listed = municipalities(selected, notes);
-      const left = Map.groupBy(fees.filter((t) => !selected.includes(t) && t.id !== tariff?.id), (t) => t.tariffName);
-      const named = [...left].sort(([a], [b]) => compareText(a, b)).map(([name, group]) => (group.length > 1 ? `${name} (${group.length} tariffs)` : group[0].id));
-      if (named.length) notes.add(`regional fees in neither the total nor the municipalities: ${named.join("; ")}`);
-    }
   }
   const { total, notes: totalNotes } = productTotal(inTotal);
   totalNotes.forEach((note) => notes.add(note));
-  if (listed.length) notes.add(`the total is without municipal fees: add those of your municipality from municipalities`);
-  return { components, missing, municipalities: listed, total, notes: [...notes].sort(compareText) };
+  const { tariffs: feeIds, sourceUrl, note } = product.regionalFees ?? { tariffs: [] };
+  const selected = feeIds.map((id) => byId.get(id)).filter((t): t is Tariff => t !== undefined);
+  const regionalFees: RegionalFees = {
+    tariffs: selected.map((t) => t.id),
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(note ? { note } : {}),
+    ...regionalFeesOf(selected, notes),
+  };
+  return { components, missing, regionalFees, total, notes: [...notes].sort(compareText) };
 }

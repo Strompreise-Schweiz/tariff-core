@@ -23,7 +23,7 @@ Every utility has the same four places, in its own repo or in `utilities/<slug>/
 |---|---|
 | `data/sources/` | the files of the utility, unchanged: the yearly file, and in `days/` what its day price APIs sent |
 | `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/` |
-| `data/products/` | what a customer pays: `<id>/<year>.json` with every component and the total. The product with `"default": true` is what a household gets without choosing |
+| `data/products/` | what a customer pays: `<id>/<year>.json` with every component, the total, and the regional fees by canton and municipality to add to it. The product with `"default": true` is what a household gets without choosing |
 
 ```text
 tariff-core                         hub repo / own repo

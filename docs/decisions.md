@@ -74,13 +74,32 @@ from the utility, metering and fees are a choice. Every component therefore has 
 `standardBasegroup`, `only` (the only tariff of its type at the voltage level), `curated` (checked by a
 person, with `sourceUrl`) or `suggested`. The product is `verified` when no component is `suggested`.
 
-Most utilities have more than one metering tariff and more than one fee. A household usually has one
-of them: direct metering at network level 7, and the fees of its municipality. So the product keeps
-one tariff in the total and lists the others as `options`, each with its prices. Municipal fees are
-listed per municipality by the BFS number that VSE uses in `municipalityTaxes`, and not added to the
-total, because the product does not know where the customer lives. A fee for everybody, such as a
-cantonal one, stays in the total. A small utility with one metering tariff and no municipal fees
-needs none of this: its components are `only`.
+Most utilities have more than one metering tariff. A household usually has one of them: direct
+metering at network level 7. So the product keeps one tariff in the total and lists the others as
+`options`, each with its prices. A small utility with one metering tariff needs none of this: its
+component is `only`.
+
+## Regional fees are listed by location, not in the total
+
+VSE has `cantonalTaxes` and `municipalityTaxes` in `regional_fees` tariffs: a list of cantons and a list
+of municipalities, each with a price per kWh and per month. A customer pays the entry of their canton
+and the entry of their municipality. A product does not know where the customer lives, so the total
+holds only electricity, grid and metering, and `regionalFees` of the product year lists the fees per
+canton and per municipality. A website lets the visitor choose canton and municipality and adds both
+entries. For a dynamic product they are a fixed amount added to every quarter hour.
+
+Earlier, a fee without municipalities was put in the total as "a fee for everybody". That does not
+hold: BKW lists the energy fee of the canton of Jura under `JU`, paid only in the Jura. EKZ lists its
+promotion fee of 0.16 Rp./kWh under `ZH`, although its price sheet charges it to all its customers,
+also those in Menzingen (ZG). The data cannot tell these apart, so the product lists what the utility
+reports, and the visitor chooses.
+
+The data also cannot tell whether two entries for the same location add up or are variants: EKZ
+publishes three tariffs named "Gemeinde- und Kantonalabgaben", and one of them, CHF 66.67 per month,
+applies only above 500 MWh. VSE has no field for this: `standardBasegroup` is false for regional fees,
+`customerType` is free text. So each location sums the entries of the product's tariffs, a note names
+locations with several tariffs of the same name, and `regionalFees` in the curation leaves a variant out, by id where
+names repeat.
 
 ## A product day holds every component, per quarter hour
 

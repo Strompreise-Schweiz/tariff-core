@@ -6,6 +6,8 @@ export type { ExcludedTariff };
 export type Month = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun" | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec";
 export type Weekday = "Mo" | "Tu" | "We" | "Th" | "Fr" | "Sa" | "Su";
 export type TariffType = "electricity" | "grid" | "metering" | "regional_fees";
+/** The components in the total of a product. Regional fees depend on the location and are listed apart. */
+export type ProductSlot = Exclude<TariffType, "regional_fees">;
 export type TariffForm = "constant" | "multilevel" | "dynamic";
 
 // VSE objects allow additional properties, and sources use them (standardBasegroup, url at EKZ).
@@ -74,14 +76,9 @@ export interface Tariff extends Open {
  */
 export type Basis = "standardBasegroup" | "only" | "curated" | "suggested";
 
-/** Selects tariffs of the yearly file by name, such as the concession fees of every municipality. */
-export interface MunicipalitySelection {
-  tariffNames?: string[];
-}
-
 /** One component of a product, as published in tariffs/<year>.json. */
 export interface ProductComponent {
-  /** The tariff in the total. Absent for regional fees that exist per municipality only. */
+  /** The tariff in the total. */
   tariff?: string;
   basis: Basis;
   sourceUrl?: string;
@@ -89,8 +86,18 @@ export interface ProductComponent {
   options?: string[];
   /** How a customer finds out which option applies. */
   howToFind?: string;
-  /** regional_fees only: list the municipal fees of every municipality, by BFS number. */
-  byMunicipality?: boolean | MunicipalitySelection;
+}
+
+/**
+ * The regional fee tariffs of a product, as in curation/<year>.json. Without it, every regional fee
+ * tariff of the voltage level. tariffs and tariffNames select the same way and can be combined.
+ */
+export interface RegionalFeeSelection {
+  /** Tariff ids, for tariffs with the same name that are alternatives, such as a fee for large customers. */
+  tariffs?: string[];
+  tariffNames?: string[];
+  sourceUrl?: string;
+  note?: string;
 }
 
 export interface Product extends Open {
@@ -105,7 +112,9 @@ export interface Product extends Open {
   default?: boolean;
   sourceUrl?: string;
   note?: string;
-  components: Partial<Record<TariffType, ProductComponent>>;
+  components: Partial<Record<ProductSlot, ProductComponent>>;
+  /** The regional fee tariffs whose cantonal and municipal fees the product lists, resolved to ids. */
+  regionalFees: { tariffs: string[]; sourceUrl?: string; note?: string };
   selection?: { kind: string; value: string; howToFind?: string };
 }
 
@@ -122,7 +131,8 @@ export interface CuratedProduct extends Open {
   sourceUrl?: string;
   note?: string;
   selection?: Product["selection"];
-  components: Partial<Record<TariffType, string | (Omit<ProductComponent, "basis"> & { basis?: Basis })>>;
+  components: Partial<Record<ProductSlot, string | (Omit<ProductComponent, "basis"> & { basis?: Basis })>>;
+  regionalFees?: RegionalFeeSelection;
 }
 
 export interface Repair {
@@ -285,15 +295,13 @@ export interface ProductYearComponent {
   howToFind?: string;
   /** Each option alone: its monthly prices, and its prices per kWh as one price or per window. */
   options?: { id: string; tariffName: string; comment?: string; fixed: ComponentPrice[]; energy?: ComponentPrice[]; windows?: ProductWindow[] }[];
-  byMunicipality?: boolean | MunicipalitySelection;
 }
 
-export type ProductComponents = Partial<Record<TariffType, ProductYearComponent>>;
+export type ProductComponents = Partial<Record<ProductSlot, ProductYearComponent>>;
 
-/** The municipal fees of one municipality, added to the total of a product. */
-export interface MunicipalityFees {
-  number: number;
-  name: string;
+/** The fees of one canton or one municipality, summed over the regional fee tariffs of the product. */
+export interface LocationFees {
+  /** The regional fee tariffs with an entry for this location. */
   tariffs: string[];
   /** Monthly prices, if any. */
   fixed: ComponentPrice[];
@@ -302,6 +310,29 @@ export interface MunicipalityFees {
   windows?: ProductWindow[];
   /** The comments of the utility, such as a cap per year. */
   comments?: string[];
+}
+
+export interface CantonFees extends LocationFees {
+  /** Abbreviation as in VSE, such as ZH. */
+  canton: string;
+}
+
+export interface MunicipalityFees extends LocationFees {
+  /** municipalityNumber as the utility publishes it. VSE asks for the BFS number, not every utility uses it. */
+  number: number;
+  name: string;
+}
+
+/**
+ * The regional fees of a product, apart from the total because they depend on where the customer
+ * lives: add the entry of the canton and the entry of the municipality, if there is one.
+ */
+export interface RegionalFees {
+  tariffs: string[];
+  sourceUrl?: string;
+  note?: string;
+  cantons: CantonFees[];
+  municipalities: MunicipalityFees[];
 }
 
 /** A time window of a product, with the prices of each component and their total. */
@@ -319,7 +350,7 @@ export interface ProductTotal {
   /** Prices that depend on the time. Without the day prices of the dynamic components. */
   windows: ProductWindow[];
   /** Components whose price per kWh changes every day. */
-  dynamic: TariffType[];
+  dynamic: ProductSlot[];
 }
 
 /** data/products/<id>/<year>.json: what a customer pays in a year. */
@@ -337,10 +368,10 @@ export interface ProductDocument {
   dsoNumber: number;
   pricesExcludeVat: true;
   total: ProductTotal;
-  /** Slots of electricity, grid, metering and regional_fees without a tariff. */
-  missing: TariffType[];
-  /** The municipal fees per municipality, not in the total. Empty if the product does not list them. */
-  municipalities: MunicipalityFees[];
+  /** Slots of electricity, grid and metering without a tariff. */
+  missing: ProductSlot[];
+  /** Fees by canton and municipality, not in the total. */
+  regionalFees: RegionalFees;
   /** The tariffs of the product, as in tariffs/<year>.json, with where each choice comes from. */
   components: ProductComponents;
   _meta: {

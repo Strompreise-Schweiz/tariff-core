@@ -50,7 +50,7 @@ Exits with 1 if a year has errors.
 
 // The files of this project follow this version of the VSE definition. Sources may follow any.
 const WRITTEN_VSE_VERSION = "1.0.1";
-const SCHEMA_VERSION = "2.0";
+const SCHEMA_VERSION = "3.0";
 const GENERATOR = { name: "tariff-core", version: engine.version, url: "https://github.com/Strompreise-Schweiz/tariff-core" };
 type RepairedTariff = RepairedDocument["tariffs"][number];
 
@@ -416,7 +416,7 @@ function productDocument(document: TariffDocument, product: Product, year: numbe
     pricesExcludeVat: true,
     total: resolved.total,
     missing: resolved.missing,
-    municipalities: resolved.municipalities,
+    regionalFees: resolved.regionalFees,
     components: resolved.components,
     _meta: {
       schemaVersion: SCHEMA_VERSION,
@@ -442,7 +442,7 @@ function productDayMeta(product: Product, year: number, day: string, complete: b
     year: `products/${product.id}/${year}.json`,
     notes,
     pricesExcludeVat: true,
-    integrated: "sum of the prices per kWh of electricity, grid and regional_fees",
+    integrated: "sum of the prices per kWh of electricity and grid; add the regional fees of your location from the product year",
   };
 }
 

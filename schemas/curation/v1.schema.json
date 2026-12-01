@@ -285,16 +285,33 @@
                   "$ref": "#/$defs/CuratedComponent"
                 }
               ]
+            }
+          }
+        },
+        "regionalFees": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The regional fee tariffs of the product. Without it, every regional fee tariff of its voltage level. tariffs and tariffNames can be combined. Use tariffs for tariffs with the same name that are alternatives, such as a fee for large customers.",
+          "properties": {
+            "tariffs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Tariff ids."
             },
-            "regional_fees": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "$ref": "#/$defs/CuratedComponent"
-                }
-              ]
+            "tariffNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sourceUrl": {
+              "type": "string",
+              "format": "uri"
+            },
+            "note": {
+              "type": "string"
             }
           }
         }
@@ -327,9 +344,6 @@
         },
         "howToFind": {
           "type": "string"
-        },
-        "byMunicipality": {
-          "$ref": "../tariff-document/v1.schema.json#/$defs/ProductComponent/properties/byMunicipality"
         }
       }
     }

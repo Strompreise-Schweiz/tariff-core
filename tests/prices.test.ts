@@ -4,7 +4,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { checkDay, readResponse, splitByDay, toQuarterHours, type ApiResponse } from "../engine/core/price-day.ts";
-import { productTotal } from "../engine/core/product-year.ts";
+import { regionalFees } from "../engine/core/product-spec.ts";
+import { productTotal, regionalFeesOf } from "../engine/core/product-year.ts";
 import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
 import { dayBounds, formatTimestamp, formatUtcZ, inUtc, inZurich, parseTimestamp } from "../engine/core/time.ts";
 import type { PriceDay, Tariff } from "../engine/core/types.ts";
@@ -373,8 +374,14 @@ test("a product year has every component and the total per window", () => {
   const doc = readJsonFile(path.join(root, "data/products/erneuerbar-400st/2026.json"));
   assert.deepEqual(schemaIssues(doc, "product"), []);
   assert.equal(doc.default, true);
-  assert.deepEqual(doc.missing, ["regional_fees"]);
+  assert.deepEqual(doc.missing, []);
   assert.deepEqual(Object.keys(doc.components), ["electricity", "grid", "metering"]);
+  // Without regionalFees in the curation: every regional fee tariff of the voltage level, apart from the total.
+  assert.deepEqual(doc.regionalFees, {
+    tariffs: ["regional-fees-abgaben-ne7"],
+    cantons: [{ canton: "ZH", tariffs: ["regional-fees-abgaben-ne7"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0016 }] }],
+    municipalities: [{ number: 12389, name: "Menzingen", tariffs: ["regional-fees-abgaben-ne7"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0049 }] }],
+  });
   assert.deepEqual(doc.total.fixed, {
     electricity: [{ unit: "CHF_m", value: 3 }], grid: [{ unit: "CHF_m", value: 0 }], metering: [{ unit: "CHF_m", value: 5 }],
     total: [{ unit: "CHF_m", value: 8 }],
@@ -428,20 +435,22 @@ test("two default products in a year are an error, none is a warning", () => {
   assert.ok(checks.tariffs[0].issues.some((i: Obj) => i.code === "several_default_products"));
 });
 
-test("metering options and municipal fees are listed next to the total", () => {
+test("metering options and the fees by canton and municipality are listed next to the total", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   const source = ekzLike();
   source.tariffs.push({ ...structuredClone(source.tariffs[5]), tariffName: "Messung Wandler", prices: { base: { price: 25, priceUnit: "CHF/M" } } });
   source.tariffs.push({ ...structuredClone(source.tariffs[6]), tariffName: "Gemeindeabgabe", prices: {
     municipalityTaxes: [{ municipalityNumber: 261, municipalityName: "Zürich", municipalityEnergy: [price(0.012)], municipalityComment: "Cap 24 CHF a year" }] } });
+  source.tariffs.push({ ...structuredClone(source.tariffs[6]), tariffName: "Abgabe Zweitzähler", prices: {
+    municipalityTaxes: [{ municipalityNumber: 261, municipalityName: "Zürich", municipalityEnergy: [price(0.005)] }] } });
   writeJsonFile(path.join(root, "curation/2026.source.json"), source);
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
     id: "standard", name: "Standard", default: true, components: {
       electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7",
       metering: { tariff: "metering-messung-ne7", options: ["metering-messung-wandler-ne7"], howToFind: "On the meter" },
-      regional_fees: { tariff: "regional-fees-abgaben-ne7", byMunicipality: { tariffNames: ["Gemeindeabgabe", "Abgaben"] } },
     },
+    regionalFees: { tariffNames: ["Gemeindeabgabe", "Abgaben"], sourceUrl: "https://example.ch/tarife.pdf" },
   }] });
   assert.equal(build(root), 0);
   const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
@@ -450,10 +459,49 @@ test("metering options and municipal fees are listed next to the total", () => {
     fixed: [{ unit: "CHF_m", value: 25 }] }]);
   assert.equal(doc.components.metering.basis, "suggested");
   assert.equal(doc.status, "suggested");
-  // The fee tariff in the total has Menzingen too: it is listed with the municipalities, not summed twice.
-  assert.deepEqual(doc.municipalities.map((m: Obj) => [m.number, m.name, m.energy[0].value, m.comments ?? []]), [
+  // The total has no regional fees: they depend on the location.
+  assert.ok(doc.total.windows.every((w: Obj) => !("regional_fees" in w)));
+  assert.equal(doc.regionalFees.sourceUrl, "https://example.ch/tarife.pdf");
+  assert.deepEqual(doc.regionalFees.tariffs, ["regional-fees-abgaben-ne7", "regional-fees-gemeindeabgabe-ne7"]);
+  assert.deepEqual(doc.regionalFees.cantons.map((c: Obj) => [c.canton, c.energy[0].value]), [["ZH", 0.0016]]);
+  // The fee for second meters is not selected, so Zürich has only the fee of Gemeindeabgabe.
+  assert.deepEqual(doc.regionalFees.municipalities.map((m: Obj) => [m.number, m.name, m.energy[0].value, m.comments ?? []]), [
     [12389, "Menzingen", 0.0049, []],
     [261, "Zürich", 0.012, ["Cap 24 CHF a year"]],
   ]);
-  assert.ok(doc._meta.notes.some((n: string) => n.startsWith("the total is without municipal fees")));
+});
+
+test("regional fees are summed per canton and municipality, with a note when tariffs meet", () => {
+  const fee = (id: string, prices: Obj) => ({ id, tariffName: "Abgaben", tariffType: "regional_fees", tariffForm: "constant", prices }) as unknown as Tariff;
+  const notes = new Set<string>();
+  const { cantons, municipalities } = regionalFeesOf([
+    fee("a", {
+      cantonalTaxes: [{ cantonName: "ZH", cantonEnergy: [price(0.0016)] }],
+      municipalityTaxes: [{ municipalityNumber: 1705, municipalityName: "Menzingen", municipalityEnergy: [price(0.0049)] }],
+    }),
+    fee("b", {
+      cantonalTaxes: [
+        { cantonName: "ZH", cantonBase: { price: 66.67, priceUnit: "CHF/M" } },
+        { cantonName: "JU", cantonEnergy: [price(0.002)], cantonComment: "Alle Kunden im Kanton Jura" },
+      ],
+    }),
+  ], notes);
+  assert.deepEqual(cantons, [
+    { canton: "JU", tariffs: ["b"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.002 }], comments: ["Alle Kunden im Kanton Jura"] },
+    { canton: "ZH", tariffs: ["a", "b"], fixed: [{ unit: "CHF_m", value: 66.67 }], energy: [{ unit: "CHF_kWh", value: 0.0016 }] },
+  ]);
+  assert.deepEqual(municipalities, [{ number: 1705, name: "Menzingen", tariffs: ["a"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0049 }] }]);
+  assert.deepEqual([...notes], ["ZH: 2 tariffs named Abgaben are added up (a, b), check that they are not variants"]);
+});
+
+test("regionalFees selects tariffs by id or name, and names what the year does not have", () => {
+  const fee = (id: string, tariffName: string, level: number) =>
+    ({ id, tariffName, tariffType: "regional_fees", tariffForm: "constant", customerVoltageLevel: level, prices: {} }) as unknown as Tariff;
+  const tariffs = [fee("abgaben-a", "Abgaben", 7), fee("abgaben-b", "Abgaben", 7), fee("konzession", "Konzession", 7), fee("konzession-ne5", "Konzession", 5)];
+  assert.deepEqual(regionalFees(undefined, tariffs, 7).selected.tariffs, ["abgaben-a", "abgaben-b", "konzession"]);
+  assert.deepEqual(regionalFees({ tariffs: ["abgaben-a"], tariffNames: ["Konzession"] }, tariffs, 7).selected.tariffs, ["abgaben-a", "konzession"]);
+  assert.deepEqual(regionalFees({ tariffs: ["konzession-ne5"], tariffNames: ["Energieabgabe"] }, tariffs, 7).unknown, [
+    "regionalFees: no regional fee tariff konzession-ne5 for this voltage level",
+    "regionalFees: no regional fee tariff named Energieabgabe for this voltage level",
+  ]);
 });

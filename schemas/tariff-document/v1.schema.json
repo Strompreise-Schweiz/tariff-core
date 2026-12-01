@@ -430,7 +430,8 @@
         "id",
         "name",
         "status",
-        "components"
+        "components",
+        "regionalFees"
       ],
       "properties": {
         "id": {
@@ -475,9 +476,29 @@
             },
             "metering": {
               "$ref": "#/$defs/ProductComponent"
+            }
+          }
+        },
+        "regionalFees": {
+          "type": "object",
+          "required": [
+            "tariffs"
+          ],
+          "additionalProperties": false,
+          "description": "The regional fee tariffs whose cantonal and municipal fees the product lists. They are not in the total, because they depend on where the customer lives.",
+          "properties": {
+            "tariffs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "regional_fees": {
-              "$ref": "#/$defs/ProductComponent"
+            "sourceUrl": {
+              "type": "string",
+              "format": "uri"
+            },
+            "note": {
+              "type": "string"
             }
           }
         },
@@ -512,7 +533,7 @@
       "properties": {
         "tariff": {
           "type": "string",
-          "description": "Id of the tariff in the total. Absent only for regional fees listed per municipality."
+          "description": "Id of the tariff in the total."
         },
         "basis": {
           "enum": [
@@ -537,26 +558,6 @@
         "howToFind": {
           "type": "string",
           "description": "How a customer finds out which option applies."
-        },
-        "byMunicipality": {
-          "description": "regional_fees only: list the municipal fees of every municipality. An object limits them to tariffs with these names.",
-          "oneOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "tariffNames": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          ]
         }
       }
     }

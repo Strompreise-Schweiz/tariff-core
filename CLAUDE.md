@@ -13,9 +13,10 @@ from `curation/`, offline:
 
 - `data/tariffs/<year>.json`: all tariffs, repaired and corrected. The day prices of a dynamic tariff
   are an addition to it, in `data/tariffs/<year>/<tariff>/<date>.json` and `tariffs/current/<tariff>.json`.
-- `data/products/<id>/<year>.json`: what a customer pays, every component and the total. One product
-  per year has `"default": true`, the standard product of a household. Products with a dynamic tariff
-  also have day files in `data/products/<id>/<year>/`.
+- `data/products/<id>/<year>.json`: what a customer pays, every component and the total, plus the
+  regional fees by canton and municipality, which depend on the location and are not in the total.
+  One product per year has `"default": true`, the standard product of a household. Products with a
+  dynamic tariff also have day files in `data/products/<id>/<year>/`.
 
 ## Repos
 

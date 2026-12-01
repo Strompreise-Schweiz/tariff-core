@@ -240,12 +240,12 @@ test("each component says where its choice comes from, and the product is verifi
   const ids = Object.fromEntries(document.tariffs.filter((t: Obj) => t.customerVoltageLevel === 7).map((t: Obj) => [t.tariffName, t.id]));
   const curated = { id: "standard", name: "Standard", default: true, components: {
     electricity: ids["Energie Erneuerbar"], grid: ids["Netz 400ST"], metering: ids["Messung"],
-    regional_fees: { tariff: ids["Abgaben"], basis: "curated" as const, sourceUrl: "https://example.ch/tarife.pdf" },
-  } };
+  }, regionalFees: { tariffs: [ids["Abgaben"]] } };
   const { products, issues } = resolveProducts([curated], document.tariffs);
   assert.deepEqual(issues, []);
   assert.deepEqual(Object.fromEntries(Object.entries(products[0].components).map(([slot, c]) => [slot, c.basis])),
-    { electricity: "standardBasegroup", grid: "standardBasegroup", metering: "only", regional_fees: "curated" });
+    { electricity: "standardBasegroup", grid: "standardBasegroup", metering: "only" });
+  assert.deepEqual(products[0].regionalFees, { tariffs: [ids["Abgaben"]] });
   assert.equal(products[0].status, "verified");
   // With a second metering tariff at the same level, the choice is no longer given: it is a suggestion.
   const second = { ...structuredClone(document.tariffs.find((t: Obj) => t.id === ids["Messung"])), id: "metering-wandler-ne7", tariffName: "Wandler" };
@@ -369,17 +369,20 @@ test("a tariff with an error of its own is left out and the year is published", 
   assert.equal(year.published, true);
 });
 
-test("a product that needs a left-out tariff blocks the year", () => {
+test("a left-out fee tariff is removed from the regional fees of a product", () => {
   const raw = ekzLike();
   raw.tariffs[6].prices.municipalityTaxes[0].municipalityNumber = "#N/A";
   const root = repo(raw);
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
     id: "p", name: "P", status: "suggested",
-    components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", regional_fees: "regional-fees-abgaben-ne7" },
+    components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" },
+    regionalFees: { tariffs: ["regional-fees-abgaben-ne7"] },
   }] });
-  assert.ok(buildUtility(root) > 0);
+  assert.equal(buildUtility(root), 0);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
-  assert.ok(year.issues.some((i: Obj) => i.code === "product_unknown_tariff"));
+  assert.deepEqual(year.excluded.map((t: Obj) => t.id), ["regional-fees-abgaben-ne7"]);
+  const doc = readJsonFile(path.join(root, "data/tariffs/2026.json"));
+  assert.deepEqual(doc.products[0].regionalFees, { tariffs: [] });
 });
 
 test("windows follow VSE 1.0.1: 23:59 ends the day, from is less than to", () => {
