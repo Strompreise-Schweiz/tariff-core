@@ -70,21 +70,29 @@ export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): {
 
 /**
  * The regional fee tariffs of a product: those with an id or name of the selection, or every regional
- * fee tariff of the voltage level without one. unknown names what the selection has but the year not.
+ * fee tariff of the voltage level without one. everywhere must be among them. unknown names what the
+ * selection has but the year not.
  */
 export function regionalFees(selection: RegionalFeeSelection | undefined, tariffs: Tariff[], level: number | undefined):
   { selected: Product["regionalFees"]; unknown: string[] } {
   const fees = candidates(tariffs, "regional_fees", level);
-  const { tariffs: ids, tariffNames: names, sourceUrl, note } = selection ?? {};
+  const { tariffs: ids, tariffNames: names, everywhere = [], sourceUrl, note } = selection ?? {};
   const chosen = ids || names
     ? fees.filter((t) => ids?.includes(t.id) || names?.includes(t.tariffName))
     : fees;
   const unknown = [
     ...(ids ?? []).filter((id) => !fees.some((t) => t.id === id)).map((id) => `regionalFees: no regional fee tariff ${id} for this voltage level`),
     ...(names ?? []).filter((name) => !fees.some((t) => t.tariffName === name)).map((name) => `regionalFees: no regional fee tariff named ${name} for this voltage level`),
+    ...everywhere.filter((id) => !chosen.some((t) => t.id === id)).map((id) => `regionalFees.everywhere: ${id} is not a regional fee tariff of the product`),
   ];
+  const valid = everywhere.filter((id) => chosen.some((t) => t.id === id));
   return {
-    selected: { tariffs: chosen.map((t) => t.id), ...(sourceUrl ? { sourceUrl } : {}), ...(note ? { note } : {}) },
+    selected: {
+      tariffs: chosen.map((t) => t.id),
+      ...(valid.length ? { everywhere: valid } : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      ...(note ? { note } : {}),
+    },
     unknown,
   };
 }

@@ -37,7 +37,7 @@ There is no legal requirement for a machine-readable electricity label (EKZ, Jan
 | End date | Date | Date | 2099 at EW Uznach | Blocked, needs curation |
 | Prices vs PDF | | | HT/NT in JSON, single rate in PDF at EW Uznach | Only a person can see this |
 | Several years | Not addressed | One document per utility | 2026 and 2027 in one file at EKZ | Split by year |
-| Municipality no. | BFS number, 1 to 99999 | `352` | `12389` for Menzingen at EKZ, numbers from 15000 at BKW: not BFS | Any positive integer allowed, used only within the utility |
+| Municipality no. | 1.0.0: historical BFS number, 5 digits; 1.0.1: BFS number, 1 to 99999 | `352` | 5 digits at EKZ (`12389` Menzingen) and BKW (from 15000), as in 1.0.0 | Any positive integer allowed, kept as published |
 | Extra fields | Allowed | | `standardBasegroup`, `url` at EKZ | Kept |
 | Voltage level missing | Required, from 1.0.1 for `grid` only | | Absent on 10 of 22 EKZ tariffs for 2027 (electricity, metering, fees) | Error for `grid`, otherwise allowed, never invented |
 | Same name | "Should be unique" | Repeated across types | Repeated at EKZ | Own `id` |

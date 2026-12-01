@@ -16,8 +16,9 @@
 import { ORDER, yearlyParts, type Parts } from "./compose.ts";
 import { compareText } from "./json.ts";
 import { MONTHS, WEEKDAYS, windowRanges } from "./rules.ts";
+import { feeEntries, implausibleText, isImplausible, statesCap } from "./regional-fees.ts";
 import type {
-  CantonFees, ComponentPrice, MunicipalityFees, Product, ProductComponents, ProductSlot, ProductTotal, ProductWindow, RegionalFees, Tariff, TimePrice,
+  CantonFees, LocationFees, ComponentPrice, MunicipalityFees, Product, ProductComponents, ProductSlot, ProductTotal, ProductWindow, RegionalFees, Tariff, TimePrice,
 } from "./types.ts";
 
 /** The components in the total. Regional fees depend on the location: see regionalFees. */
@@ -193,32 +194,50 @@ function byLocation<K>(fees: Tariff[], entries: (tariff: Tariff) => { key: K | u
   return result;
 }
 
-/** One location: its tariffs, its fees summed over them, and the comments of the utility. */
-function locationFees(location: Location, label: string, notes: Set<string>) {
+/**
+ * One location: its tariffs, its fees summed over them, and the comments of the utility. An
+ * implausible price gets a note of its own, a cap the flag capped.
+ */
+function locationFees(location: Location, label: string, notes: Set<string>): LocationFees {
   const ids = [...new Set(location.tariffs.map((t) => t.id))].sort(compareText);
   // Different fees, such as a concession and an energy fee, add up. Tariffs of the same name may be variants.
   for (const [name, same] of Map.groupBy(location.tariffs, (t) => t.tariffName)) {
     const sameIds = [...new Set(same.map((t) => t.id))].sort(compareText);
     if (sameIds.length > 1) notes.add(`${label}: ${sameIds.length} tariffs named ${name} are added up (${sameIds.join(", ")}), check that they are not variants`);
   }
+  for (const entry of feeEntries(location.tariffs).filter(isImplausible)) {
+    notes.add(`${implausibleText(entry)}: check the source before adding it`);
+  }
+  const comments = [...location.comments].sort(compareText);
   return {
     tariffs: ids,
     ...alone(location.tariffs, notes),
-    ...(location.comments.size ? { comments: [...location.comments].sort(compareText) } : {}),
+    ...(comments.length ? { comments } : {}),
+    ...(comments.some(statesCap) ? { capped: true as const } : {}),
   };
 }
 
 /**
  * The fees of each canton and each municipality, from the regional fee tariffs of the product. Each
  * location sums the entries of all these tariffs: a customer adds the entry of the canton and the
- * entry of the municipality, if there is one.
+ * entry of the municipality, if there is one. The cantonal fees of the tariffs in everywhere apply in
+ * the whole supply area: they are summed into everywhere, not listed under their canton.
  */
-export function regionalFeesOf(selected: Tariff[], notes: Set<string>): Pick<RegionalFees, "cantons" | "municipalities"> {
-  const cantons = byLocation(selected, (tariff) => (tariff.prices.cantonalTaxes ?? []).map((tax) => ({
+export function regionalFeesOf(selected: Tariff[], notes: Set<string>, everywhere: string[] = []):
+  Pick<RegionalFees, "everywhere" | "cantons" | "municipalities"> {
+  const cantonal = (tariff: Tariff) => (tariff.prices.cantonalTaxes ?? []).map((tax) => ({
     key: typeof tax.cantonName === "string" ? tax.cantonName : undefined,
     prices: { cantonalTaxes: [tax] },
     comment: tax.cantonComment,
-  })));
+  }));
+  const cantons = byLocation(selected.filter((t) => !everywhere.includes(t.id)), cantonal);
+  const whole = byLocation(selected.filter((t) => everywhere.includes(t.id)), (tariff) => cantonal(tariff).map((e) => ({ ...e, key: "everywhere" })))
+    .get("everywhere");
+  if (whole) {
+    const listed = [...new Set(whole.tariffs.flatMap((t) => (t.prices.cantonalTaxes ?? []).map((tax) => String(tax.cantonName ?? ""))))].sort(compareText);
+    notes.add(`the cantonal fees of ${[...new Set(whole.tariffs.map((t) => t.id))].sort(compareText).join(", ")} apply in the whole supply area `
+      + `(curation), so they are in everywhere and not under ${listed.join(", ")}`);
+  }
   const municipalities = byLocation(selected, (tariff) => (tariff.prices.municipalityTaxes ?? []).map((tax) => ({
     key: typeof tax.municipalityNumber === "number" ? tax.municipalityNumber : undefined,
     prices: { municipalityTaxes: [tax] },
@@ -230,7 +249,8 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>): Pick<Reg
     const other = [prices.base?.price ? "base" : "", prices.energy?.length ? "energy" : "", prices.power?.length ? "power" : ""].filter(Boolean);
     if (other.length) notes.add(`${id}: ${other.join(", ")} of a regional fee tariff left out, only cantonal and municipal fees are listed`);
   }
-  return {
+  const result = {
+    ...(whole ? { everywhere: locationFees(whole, "everywhere", notes) } : {}),
     cantons: [...cantons].map(([canton, location]): CantonFees => ({ canton, ...locationFees(location, canton, notes) }))
       .sort((a, b) => compareText(a.canton, b.canton)),
     municipalities: [...municipalities].map(([number, location]): MunicipalityFees => ({
@@ -239,6 +259,12 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>): Pick<Reg
       ...locationFees(location, `${names.get(number) ?? ""} (${number})`, notes),
     })).sort((a, b) => compareText(a.name, b.name) || a.number - b.number),
   };
+  const capped = [result.everywhere, ...result.cantons, ...result.municipalities].filter((e) => e?.capped).length;
+  if (capped) {
+    notes.add(`${capped === 1 ? "1 location has" : `${capped} locations have`} a cap in the comments of the utility (capped: true), `
+      + "which VSE cannot express: the price per kWh applies only up to the cap");
+  }
+  return result;
 }
 
 export interface ProductYear {
@@ -278,13 +304,13 @@ export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
   }
   const { total, notes: totalNotes } = productTotal(inTotal);
   totalNotes.forEach((note) => notes.add(note));
-  const { tariffs: feeIds, sourceUrl, note } = product.regionalFees ?? { tariffs: [] };
+  const { tariffs: feeIds, everywhere, sourceUrl, note } = product.regionalFees ?? { tariffs: [] };
   const selected = feeIds.map((id) => byId.get(id)).filter((t): t is Tariff => t !== undefined);
   const regionalFees: RegionalFees = {
     tariffs: selected.map((t) => t.id),
     ...(sourceUrl ? { sourceUrl } : {}),
     ...(note ? { note } : {}),
-    ...regionalFeesOf(selected, notes),
+    ...regionalFeesOf(selected, notes, everywhere),
   };
   return { components, missing, regionalFees, total, notes: [...notes].sort(compareText) };
 }

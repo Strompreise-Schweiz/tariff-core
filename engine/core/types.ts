@@ -96,6 +96,12 @@ export interface RegionalFeeSelection {
   /** Tariff ids, for tariffs with the same name that are alternatives, such as a fee for large customers. */
   tariffs?: string[];
   tariffNames?: string[];
+  /**
+   * Tariff ids among the selected whose cantonal fees apply in the whole supply area, such as the EKZ
+   * promotion fee listed under ZH but charged in Menzingen (ZG) too. A person sets it from the price
+   * sheet: the data cannot tell. They go to regionalFees.everywhere of the product year.
+   */
+  everywhere?: string[];
   sourceUrl?: string;
   note?: string;
 }
@@ -114,7 +120,7 @@ export interface Product extends Open {
   note?: string;
   components: Partial<Record<ProductSlot, ProductComponent>>;
   /** The regional fee tariffs whose cantonal and municipal fees the product lists, resolved to ids. */
-  regionalFees: { tariffs: string[]; sourceUrl?: string; note?: string };
+  regionalFees: { tariffs: string[]; everywhere?: string[]; sourceUrl?: string; note?: string };
   selection?: { kind: string; value: string; howToFind?: string };
 }
 
@@ -310,6 +316,8 @@ export interface LocationFees {
   windows?: ProductWindow[];
   /** The comments of the utility, such as a cap per year. */
   comments?: string[];
+  /** A comment states a cap, which VSE cannot express: the price per kWh applies only up to it. */
+  capped?: true;
 }
 
 export interface CantonFees extends LocationFees {
@@ -325,12 +333,14 @@ export interface MunicipalityFees extends LocationFees {
 
 /**
  * The regional fees of a product, apart from the total because they depend on where the customer
- * lives: add the entry of the canton and the entry of the municipality, if there is one.
+ * lives: add everywhere, the entry of the canton and the entry of the municipality, where they exist.
  */
 export interface RegionalFees {
   tariffs: string[];
   sourceUrl?: string;
   note?: string;
+  /** Cantonal fees that apply in the whole supply area, set in the curation: always add them. */
+  everywhere?: LocationFees;
   cantons: CantonFees[];
   municipalities: MunicipalityFees[];
 }

@@ -6,6 +6,7 @@
  */
 import { checkDay } from "./price-day.ts";
 import { productTariffIds } from "./product-spec.ts";
+import { regionalFeeIssues } from "./regional-fees.ts";
 import { schemaIssues } from "./schemas.ts";
 import type { Issue, Month, PriceDay, Severity, SourceConfig, Tariff, TariffDocument, TimePrice, Waiver, Weekday } from "./types.ts";
 
@@ -126,6 +127,7 @@ export function documentIssues(document: TariffDocument, year: number, vseId?: s
   if (issues.length) return issues;
   const byId = new Map(document.tariffs.map((tariff) => [tariff.id, tariff]));
   issues.push(...document.tariffs.flatMap((tariff) => tariffIssues(tariff, year)));
+  issues.push(...regionalFeeIssues(document.tariffs));
   if (vseId && vseId !== `CH${document.dsoNumber}`) {
     issues.push(issue("error", "dso_number_mismatch", `file has ${document.dsoNumber}, config has ${vseId}`));
   }

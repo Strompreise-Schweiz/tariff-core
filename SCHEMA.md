@@ -124,7 +124,9 @@ A component of a product is a tariff id, or an object. Without `basis`, it is de
 Regional fees are not a component: they depend on where the customer lives, so they are listed by
 canton and municipality next to the total. Without `regionalFees`, a product lists every
 `regional_fees` tariff of its voltage level. `regionalFees` selects tariffs by id or name, for
-example to leave out a variant for large customers or second meters.
+example to leave out a variant for large customers or second meters. `everywhere` names tariffs whose
+cantonal fees the utility charges in its whole supply area, although VSE lists them under one canton:
+a person sets it from the price sheet, because the data cannot tell.
 
 ```jsonc
 "products": [{
@@ -141,6 +143,7 @@ example to leave out a variant for large customers or second meters.
   "regionalFees": {                         // optional: without it, every regional fee tariff
     "tariffs": ["regional-fees-...-94a342"],  // by id, for tariffs with the same name
     "tariffNames": ["Konzessionsabgabe"],    // by name, combined with tariffs
+    "everywhere": ["regional-fees-...-94a342"],  // its cantonal fees apply in the whole area
     "sourceUrl": "https://...",
     "note": "The fee above 500 MWh is a variant for large customers."
   }
@@ -239,15 +242,19 @@ read it.
     "dynamic": []                   // components whose price per kWh changes daily
   },
   "missing": [],                    // components without a tariff, not in the total
-  "regionalFees": {                 // not in the total: add the canton and the municipality
+  "regionalFees": {                 // not in the total: add everywhere, canton and municipality
     "tariffs": ["regional-fees-..."],
+    "everywhere": {                 // only if the curation sets everywhere
+      "tariffs": ["regional-fees-..."], "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0016}]
+    },
     "cantons": [{
-      "canton": "ZH", "tariffs": ["regional-fees-..."],
-      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0016}]
+      "canton": "JU", "tariffs": ["regional-fees-..."],
+      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.002}]
     }],
     "municipalities": [{
-      "number": 12389, "name": "Menzingen", "tariffs": ["regional-fees-..."],
-      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0049}], "comments": ["..."]
+      "number": 15508, "name": "Aeschi (SO)", "tariffs": ["regional-fees-..."],
+      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.011}],
+      "comments": ["Deckelung in CHF/a // Plafond en CHF/an: 300"], "capped": true
     }]
   },
   "components": {
@@ -274,19 +281,26 @@ read it.
   `status` is `verified` when no component is `suggested`.
 - `options` are the other tariffs of a component a customer may have, such as transformer metering,
   each alone with its prices. The total uses `tariff`.
-- `total` holds `electricity`, `grid` and `metering`: the same for every customer of the product.
+- `total` holds `electricity`, `grid` and `metering`, not only energy and grid: metering is charged to
+  every customer with a meter, so it belongs to what a household pays. It is the same for every
+  customer of the product. `integrated` in the day files is different: energy and grid only, as in HDN.
 - `regionalFees` holds the fees that depend on the location, from the `regional_fees` tariffs of the
   product. `cantons` has one entry per canton of `cantonalTaxes`, `municipalities` one per
   `municipalityNumber` of `municipalityTaxes`, each summed over these tariffs. What a customer pays:
 
-  **total + the entry of their canton + the entry of their municipality**, where an entry exists.
+  **total + `everywhere` + the entry of their canton + the entry of their municipality**, where these exist.
 
   An entry has monthly prices in `fixed` and the price per kWh in `energy`, or in `windows` if it
   depends on the time. For a dynamic product it is added to every quarter hour. If several tariffs
   of the same name have an entry for the same location, `_meta.notes` says so: a person checks that
   they are not variants, and leaves a variant out with `regionalFees` in the curation.
-- `number` is the `municipalityNumber` of the source. VSE asks for the BFS number, but EKZ and BKW
-  use numbers of their own, so the number only identifies the municipality within the utility.
+- `capped` marks an entry whose comment states a cap, such as "Deckelung in CHF/a // Plafond en
+  CHF/an: 300". VSE cannot express a cap, so the price per kWh applies only up to it. `_meta.notes`
+  counts these entries, and names every entry above 0.10 CHF/kWh as implausible.
+- `number` is the `municipalityNumber` of the source. VSE 1.0.0 asks for the historical number of
+  the BFS (5 digits, from the historicized register of municipalities), VSE 1.0.1 for "the number
+  according to the BFS" from 1 to 99999. EKZ and BKW use 5-digit numbers, such as 12389 for Menzingen.
+  The historicized register gives the canton and the current BFS number of such a number.
 - `windows` cuts the time windows of all components into one set, so each window has one price per
   component. Months and weekdays with the same prices are grouped. As in VSE 1.0.1, the day ends at
   `23:59` and a window across midnight is split.
@@ -395,6 +409,13 @@ Issues that block a year are listed in [`engine/core/rules.ts`](engine/core/rule
 single tariff does not block the year: the tariff is left out and listed under `excluded`, for example
 a municipality number `#N/A`. Errors of the document as a whole block it, as does a year in which every
 tariff has an error.
+
+Warnings on regional fees, so a utility sees what to correct in its file:
+
+| Code | When |
+|---|---|
+| `implausible_regional_fee` | a cantonal or municipal fee above 0.10 CHF/kWh: fees are 0 to about 0.08 CHF/kWh. One per tariff |
+| `capped_regional_fee` | comments that state a cap, which VSE cannot express. Once per year, with examples |
 
 The hub site serves [`/status.html`](site/status.html), which reads the `checks.json` and `latest.json`
 files of every utility and shows them in one table, starting with the standard product.

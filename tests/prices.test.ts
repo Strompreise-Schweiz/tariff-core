@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { checkDay, readResponse, splitByDay, toQuarterHours, type ApiResponse } from "../engine/core/price-day.ts";
 import { regionalFees } from "../engine/core/product-spec.ts";
 import { productTotal, regionalFeesOf } from "../engine/core/product-year.ts";
+import { regionalFeeIssues, statesCap } from "../engine/core/regional-fees.ts";
 import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
 import { dayBounds, formatTimestamp, formatUtcZ, inUtc, inZurich, parseTimestamp } from "../engine/core/time.ts";
 import type { PriceDay, Tariff } from "../engine/core/types.ts";
@@ -504,4 +505,46 @@ test("regionalFees selects tariffs by id or name, and names what the year does n
     "regionalFees: no regional fee tariff konzession-ne5 for this voltage level",
     "regionalFees: no regional fee tariff named Energieabgabe for this voltage level",
   ]);
+});
+
+const feeTariff = (id: string, prices: Obj) => ({ id, tariffName: id, tariffType: "regional_fees", tariffForm: "constant", prices }) as unknown as Tariff;
+// Shape of BKW 2027: Adelboden with 1 CHF/kWh and a cap in the comment.
+const ADELBODEN = { municipalityNumber: 15137, municipalityName: "Adelboden", municipalityEnergy: [price(1)], municipalityComment: "Deckelung in CHF/a // Plafond en CHF/an: 24" };
+const AESCHI = { municipalityNumber: 15508, municipalityName: "Aeschi (SO)", municipalityEnergy: [price(0.011)], municipalityComment: "Deckelung in CHF/a // Plafond en CHF/an: 300" };
+const BOLLIGEN = { municipalityNumber: 352, municipalityName: "Bolligen", municipalityEnergy: [price(0.015)] };
+
+test("regional fees: implausible prices and caps are warnings", () => {
+  const issues = regionalFeeIssues([feeTariff("konzession", { municipalityTaxes: [ADELBODEN, AESCHI, BOLLIGEN] })]);
+  assert.deepEqual(issues.map((i) => [i.severity, i.code, i.tariff]), [
+    ["warning", "implausible_regional_fee", "konzession"],
+    ["warning", "capped_regional_fee", undefined],
+  ]);
+  assert.match(issues[0].message, /^Adelboden \(15137\): 1 CHF\/kWh/);
+  assert.match(issues[1].message, /^2 cantonal or municipal fees state a cap/);
+  assert.ok(statesCap("max. CHF 300 pro Jahr"));
+  assert.ok(!statesCap("Gemeindeabgabe Menzingen"));
+});
+
+test("a product year flags caps and implausible fees, and moves fees for the whole area to everywhere", () => {
+  const notes = new Set<string>();
+  const fees = regionalFeesOf([
+    feeTariff("foerderbeitrag", { cantonalTaxes: [{ cantonName: "ZH", cantonEnergy: [price(0.0016)] }] }),
+    feeTariff("jura", { cantonalTaxes: [{ cantonName: "JU", cantonEnergy: [price(0.002)] }] }),
+    feeTariff("konzession", { municipalityTaxes: [ADELBODEN, AESCHI] }),
+  ], notes, ["foerderbeitrag"]);
+  assert.deepEqual(fees.everywhere, { tariffs: ["foerderbeitrag"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0016 }] });
+  assert.deepEqual(fees.cantons.map((c) => c.canton), ["JU"]);
+  assert.deepEqual(fees.municipalities.map((m) => [m.name, m.capped]), [["Adelboden", true], ["Aeschi (SO)", true]]);
+  assert.deepEqual([...notes].sort(), [
+    "2 locations have a cap in the comments of the utility (capped: true), which VSE cannot express: the price per kWh applies only up to the cap",
+    "Adelboden (15137): 1 CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh (comment: Deckelung in CHF/a // Plafond en CHF/an: 24): check the source before adding it",
+    "the cantonal fees of foerderbeitrag apply in the whole supply area (curation), so they are in everywhere and not under ZH",
+  ]);
+});
+
+test("regionalFees.everywhere must be one of the regional fee tariffs of the product", () => {
+  const tariffs = [{ ...feeTariff("a", {}), customerVoltageLevel: 7 }, { ...feeTariff("b", {}), customerVoltageLevel: 7 }];
+  const { selected, unknown } = regionalFees({ tariffs: ["a"], everywhere: ["a", "b"] }, tariffs, 7);
+  assert.deepEqual(selected, { tariffs: ["a"], everywhere: ["a"] });
+  assert.deepEqual(unknown, ["regionalFees.everywhere: b is not a regional fee tariff of the product"]);
 });

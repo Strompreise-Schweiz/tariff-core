@@ -493,6 +493,13 @@
                 "type": "string"
               }
             },
+            "everywhere": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The tariffs whose cantonal fees apply in the whole supply area."
+            },
             "sourceUrl": {
               "type": "string",
               "format": "uri"

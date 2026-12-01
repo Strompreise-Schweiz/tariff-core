@@ -306,6 +306,13 @@
                 "type": "string"
               }
             },
+            "everywhere": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Tariff ids among the selected whose cantonal fees apply in the whole supply area, such as a fee listed under one canton but charged to every customer of the utility. Set it from the price sheet, with note or sourceUrl."
+            },
             "sourceUrl": {
               "type": "string",
               "format": "uri"

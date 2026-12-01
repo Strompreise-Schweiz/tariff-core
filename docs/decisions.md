@@ -92,7 +92,9 @@ Earlier, a fee without municipalities was put in the total as "a fee for everybo
 hold: BKW lists the energy fee of the canton of Jura under `JU`, paid only in the Jura. EKZ lists its
 promotion fee of 0.16 Rp./kWh under `ZH`, although its price sheet charges it to all its customers,
 also those in Menzingen (ZG). The data cannot tell these apart, so the product lists what the utility
-reports, and the visitor chooses.
+reports, and the visitor chooses. Where a price sheet says otherwise, a person sets `everywhere` in the
+curation: the cantonal fees of these tariffs go to `regionalFees.everywhere`, which is always added.
+The rule is never guessed from the data.
 
 The data also cannot tell whether two entries for the same location add up or are variants: EKZ
 publishes three tariffs named "Gemeinde- und Kantonalabgaben", and one of them, CHF 66.67 per month,

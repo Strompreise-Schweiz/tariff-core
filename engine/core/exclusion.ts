@@ -68,9 +68,13 @@ export function excludeBrokenTariffs(document: TariffDocument, check: (document:
     current = {
       ...current,
       tariffs: current.tariffs.filter((_, index) => !broken.has(index)),
-      products: current.products.map((product) => product.regionalFees?.tariffs.some((id) => removed.has(id))
-        ? { ...product, regionalFees: { ...product.regionalFees, tariffs: product.regionalFees.tariffs.filter((id) => !removed.has(id)) } }
-        : product),
+      products: current.products.map((product) => {
+        const fees = product.regionalFees;
+        if (!fees?.tariffs.some((id) => removed.has(id))) return product;
+        const everywhere = fees.everywhere?.filter((id) => !removed.has(id));
+        const { everywhere: _old, ...rest } = fees;
+        return { ...product, regionalFees: { ...rest, tariffs: fees.tariffs.filter((id) => !removed.has(id)), ...(everywhere?.length ? { everywhere } : {}) } };
+      }),
     };
     issues = check(current);
   }

@@ -172,7 +172,7 @@
         "cantons",
         "municipalities"
       ],
-      "description": "The regional fees, not in the total because they depend on where the customer lives. Add the entry of the canton and the entry of the municipality, if there is one. Each entry is the sum over the regional fee tariffs of the product.",
+      "description": "The regional fees, not in the total because they depend on where the customer lives. Add everywhere, the entry of the canton and the entry of the municipality, where they exist. Each entry is the sum over the regional fee tariffs of the product.",
       "properties": {
         "tariffs": {
           "type": "array",
@@ -187,6 +187,46 @@
         },
         "note": {
           "type": "string"
+        },
+        "everywhere": {
+          "type": "object",
+          "required": [
+            "tariffs",
+            "fixed"
+          ],
+          "description": "Cantonal fees that apply in the whole supply area, as set in the curation: always add them. Absent if there are none.",
+          "properties": {
+            "tariffs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The regional fee tariffs with an entry for this location."
+            },
+            "fixed": {
+              "$ref": "#/$defs/Prices",
+              "description": "Monthly prices (CHF_m), if any."
+            },
+            "energy": {
+              "$ref": "#/$defs/Prices",
+              "description": "The price per kWh if it applies all the time."
+            },
+            "windows": {
+              "type": "array",
+              "description": "Else the prices per Swiss wall-clock window, as in total.windows, with total only."
+            },
+            "comments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The comments of the utility, such as a cap per year."
+            },
+            "capped": {
+              "const": true,
+              "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
+            }
+          }
         },
         "cantons": {
           "type": "array",
@@ -228,6 +268,10 @@
                   "type": "string"
                 },
                 "description": "The comments of the utility, such as a cap per year."
+              },
+              "capped": {
+                "const": true,
+                "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
               }
             }
           }
@@ -276,6 +320,10 @@
                   "type": "string"
                 },
                 "description": "The comments of the utility, such as a cap per year."
+              },
+              "capped": {
+                "const": true,
+                "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
               }
             }
           }
