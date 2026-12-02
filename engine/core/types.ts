@@ -89,19 +89,17 @@ export interface ProductComponent {
 }
 
 /**
- * The regional fee tariffs of a product, as in curation/<year>.json. Without it, every regional fee
- * tariff of the voltage level. tariffs and tariffNames select the same way and can be combined.
+ * The regional fees of a product, as in curation/<year>.json. The product always lists every regional
+ * fee tariff of its voltage level, as the utility publishes them: the curation only suggests.
  */
 export interface RegionalFeeSelection {
-  /** Tariff ids, for tariffs with the same name that are alternatives, such as a fee for large customers. */
-  tariffs?: string[];
-  tariffNames?: string[];
   /**
-   * Tariff ids among the selected whose cantonal fees apply in the whole supply area, such as the EKZ
-   * promotion fee listed under ZH but charged in Menzingen (ZG) too. A person sets it from the price
-   * sheet: the data cannot tell. They go to regionalFees.everywhere of the product year.
+   * Tariff ids a household in the basic supply usually does not pay, such as a fee above 500 MWh a
+   * year or for second meters: a website does not preselect them. An id also covers the tariffs
+   * numbered after it (id-2, id-3, …), which differ only in their locations. A suggestion, a visitor
+   * may choose them.
    */
-  everywhere?: string[];
+  optional?: string[];
   sourceUrl?: string;
   note?: string;
 }
@@ -119,8 +117,8 @@ export interface Product extends Open {
   sourceUrl?: string;
   note?: string;
   components: Partial<Record<ProductSlot, ProductComponent>>;
-  /** The regional fee tariffs whose cantonal and municipal fees the product lists, resolved to ids. */
-  regionalFees: { tariffs: string[]; everywhere?: string[]; sourceUrl?: string; note?: string };
+  /** The regional fee tariffs of the voltage level, resolved to ids, and those suggested as optional. */
+  regionalFees: { tariffs: string[]; optional?: string[]; sourceUrl?: string; note?: string };
   selection?: { kind: string; value: string; howToFind?: string };
 }
 
@@ -305,42 +303,52 @@ export interface ProductYearComponent {
 
 export type ProductComponents = Partial<Record<ProductSlot, ProductYearComponent>>;
 
-/** The fees of one canton or one municipality, summed over the regional fee tariffs of the product. */
-export interface LocationFees {
-  /** The regional fee tariffs with an entry for this location. */
-  tariffs: string[];
+/**
+ * One entry of a regional fee tariff for one location, as the utility publishes it: the cantonal or
+ * municipal fee of one tariff, nothing summed.
+ */
+export interface FeeEntry {
+  /** The id of the tariff in tariffs/<year>.json. */
+  tariff: string;
+  /** tariffName of the tariff. Entries of one location with the same name are usually variants of one fee. */
+  name: string;
+  /** comment of the tariff, such as "für Zweitzähler". */
+  tariffComment?: string;
+  /** cantonComment or municipalityComment of the entry, such as "bis 500 MWh Jahresverbrauch". */
+  comment?: string;
   /** Monthly prices, if any. */
   fixed: ComponentPrice[];
   /** The price per kWh if it applies all the time, else windows. */
   energy?: ComponentPrice[];
   windows?: ProductWindow[];
-  /** The comments of the utility, such as a cap per year. */
-  comments?: string[];
-  /** A comment states a cap, which VSE cannot express: the price per kWh applies only up to it. */
+  /** The comment states a cap, which VSE cannot express: the price per kWh applies only up to it. */
   capped?: true;
+  /** Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it. */
+  optional?: true;
 }
 
-export interface CantonFees extends LocationFees {
+export interface CantonFees {
   /** Abbreviation as in VSE, such as ZH. */
   canton: string;
+  entries: FeeEntry[];
 }
 
-export interface MunicipalityFees extends LocationFees {
+export interface MunicipalityFees {
   /** municipalityNumber as the utility publishes it. VSE asks for the BFS number, not every utility uses it. */
   number: number;
   name: string;
+  entries: FeeEntry[];
 }
 
 /**
  * The regional fees of a product, apart from the total because they depend on where the customer
- * lives: add everywhere, the entry of the canton and the entry of the municipality, where they exist.
+ * lives. Each location lists the entries of the regional fee tariffs as published. Entries with
+ * different names are different fees; entries with the same name are usually variants of one fee.
  */
 export interface RegionalFees {
   tariffs: string[];
   sourceUrl?: string;
   note?: string;
-  /** Cantonal fees that apply in the whole supply area, set in the curation: always add them. */
-  everywhere?: LocationFees;
   cantons: CantonFees[];
   municipalities: MunicipalityFees[];
 }

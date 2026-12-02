@@ -143,7 +143,6 @@ const rappen = (chf) => `${(chf * 100).toFixed(2)} Rp.`;
 /** "plus regional fees of canton JU and 324 municipalities, by location", or nothing without regional fees. */
 function regionalFees(fees) {
   const counts = [
-    fees.everywhere ? "the whole area" : null,
     fees.cantons.length ? (fees.cantons.length === 1 ? `canton ${fees.cantons[0].canton}` : `${fees.cantons.length} cantons`) : null,
     fees.municipalities.length ? (fees.municipalities.length === 1 ? "1 municipality" : `${fees.municipalities.length} municipalities`) : null,
   ].filter(Boolean);

@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { checkDay, readResponse, splitByDay, toQuarterHours, type ApiResponse } from "../engine/core/price-day.ts";
-import { regionalFees } from "../engine/core/product-spec.ts";
+import { matchesId, regionalFees } from "../engine/core/product-spec.ts";
 import { productTotal, regionalFeesOf } from "../engine/core/product-year.ts";
 import { regionalFeeIssues, statesCap } from "../engine/core/regional-fees.ts";
 import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
@@ -377,11 +377,12 @@ test("a product year has every component and the total per window", () => {
   assert.equal(doc.default, true);
   assert.deepEqual(doc.missing, []);
   assert.deepEqual(Object.keys(doc.components), ["electricity", "grid", "metering"]);
-  // Without regionalFees in the curation: every regional fee tariff of the voltage level, apart from the total.
+  // Every regional fee tariff of the voltage level, apart from the total: one entry per tariff and location.
+  const entry = (value: number) => ({ tariff: "regional-fees-abgaben-ne7", name: "Abgaben", tariffComment: "ohne MwSt.", fixed: [], energy: [{ unit: "CHF_kWh", value }] });
   assert.deepEqual(doc.regionalFees, {
     tariffs: ["regional-fees-abgaben-ne7"],
-    cantons: [{ canton: "ZH", tariffs: ["regional-fees-abgaben-ne7"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0016 }] }],
-    municipalities: [{ number: 12389, name: "Menzingen", tariffs: ["regional-fees-abgaben-ne7"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0049 }] }],
+    cantons: [{ canton: "ZH", entries: [entry(0.0016)] }],
+    municipalities: [{ number: 12389, name: "Menzingen", entries: [entry(0.0049)] }],
   });
   assert.deepEqual(doc.total.fixed, {
     electricity: [{ unit: "CHF_m", value: 3 }], grid: [{ unit: "CHF_m", value: 0 }], metering: [{ unit: "CHF_m", value: 5 }],
@@ -451,7 +452,7 @@ test("metering options and the fees by canton and municipality are listed next t
       electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7",
       metering: { tariff: "metering-messung-ne7", options: ["metering-messung-wandler-ne7"], howToFind: "On the meter" },
     },
-    regionalFees: { tariffNames: ["Gemeindeabgabe", "Abgaben"], sourceUrl: "https://example.ch/tarife.pdf" },
+    regionalFees: { sourceUrl: "https://example.ch/tarife.pdf" },
   }] });
   assert.equal(build(root), 0);
   const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
@@ -463,48 +464,90 @@ test("metering options and the fees by canton and municipality are listed next t
   // The total has no regional fees: they depend on the location.
   assert.ok(doc.total.windows.every((w: Obj) => !("regional_fees" in w)));
   assert.equal(doc.regionalFees.sourceUrl, "https://example.ch/tarife.pdf");
-  assert.deepEqual(doc.regionalFees.tariffs, ["regional-fees-abgaben-ne7", "regional-fees-gemeindeabgabe-ne7"]);
-  assert.deepEqual(doc.regionalFees.cantons.map((c: Obj) => [c.canton, c.energy[0].value]), [["ZH", 0.0016]]);
-  // The fee for second meters is not selected, so Zürich has only the fee of Gemeindeabgabe.
-  assert.deepEqual(doc.regionalFees.municipalities.map((m: Obj) => [m.number, m.name, m.energy[0].value, m.comments ?? []]), [
-    [12389, "Menzingen", 0.0049, []],
-    [261, "Zürich", 0.012, ["Cap 24 CHF a year"]],
+  // Every regional fee tariff of the voltage level, the one for second meters too: nothing is left out.
+  assert.deepEqual(doc.regionalFees.tariffs, ["regional-fees-abgaben-ne7", "regional-fees-gemeindeabgabe-ne7", "regional-fees-abgabe-zweitzahler-ne7"]);
+  assert.deepEqual(doc.regionalFees.cantons.map((c: Obj) => [c.canton, c.entries.map((e: Obj) => e.energy[0].value)]), [["ZH", [0.0016]]]);
+  assert.deepEqual(doc.regionalFees.municipalities.map((m: Obj) => [m.number, m.name, m.entries.map((e: Obj) => [e.name, e.energy[0].value, e.comment, e.capped])]), [
+    [12389, "Menzingen", [["Abgaben", 0.0049, undefined, undefined]]],
+    [261, "Zürich", [["Abgabe Zweitzähler", 0.005, undefined, undefined], ["Gemeindeabgabe", 0.012, "Cap 24 CHF a year", true]]],
   ]);
 });
 
-test("regional fees are summed per canton and municipality, with a note when tariffs meet", () => {
-  const fee = (id: string, prices: Obj) => ({ id, tariffName: "Abgaben", tariffType: "regional_fees", tariffForm: "constant", prices }) as unknown as Tariff;
+// The fictional utility of SCHEMA.md: every case of regional fees.
+const MUSTER = [
+  { id: "kanton-a", tariffName: "Kantonale Abgaben", prices: { cantonalTaxes: [{ cantonName: "ZH", cantonEnergy: [price(0.0016)], cantonComment: "bis 500 MWh Jahresverbrauch" }] } },
+  { id: "kanton-b", tariffName: "Kantonale Abgaben", prices: { cantonalTaxes: [{ cantonName: "ZH", cantonBase: { price: 66.67, priceUnit: "CHF/M" }, cantonComment: "ab 500 MWh Jahresverbrauch" }] } },
+  { id: "konzession", tariffName: "Konzessionsabgabe", prices: { municipalityTaxes: [
+    { municipalityNumber: 1, municipalityName: "Adorf", municipalityEnergy: [price(0.01)] },
+    { municipalityNumber: 2, municipalityName: "Bdorf", municipalityEnergy: [price(0.015)] },
+    { municipalityNumber: 3, municipalityName: "Cdorf", municipalityEnergy: [price(0.012)] },
+    { municipalityNumber: 4, municipalityName: "Ddorf", municipalityEnergy: [price(0.02)] },
+  ] } },
+  { id: "energieabgabe", tariffName: "Energieabgabe", prices: { municipalityTaxes: [
+    { municipalityNumber: 2, municipalityName: "Bdorf", municipalityEnergy: [price(0.003)] },
+  ] } },
+  { id: "konzession-zweitzaehler", tariffName: "Konzessionsabgabe", comment: "für Zweitzähler", prices: { municipalityTaxes: [
+    { municipalityNumber: 3, municipalityName: "Cdorf", municipalityEnergy: [price(0.005)] },
+  ] } },
+].map((t) => ({ ...t, tariffType: "regional_fees", tariffForm: "constant" }) as unknown as Tariff);
+
+test("regional fees are listed per location as published, one entry per tariff, nothing summed", () => {
   const notes = new Set<string>();
-  const { cantons, municipalities } = regionalFeesOf([
-    fee("a", {
-      cantonalTaxes: [{ cantonName: "ZH", cantonEnergy: [price(0.0016)] }],
-      municipalityTaxes: [{ municipalityNumber: 1705, municipalityName: "Menzingen", municipalityEnergy: [price(0.0049)] }],
-    }),
-    fee("b", {
-      cantonalTaxes: [
-        { cantonName: "ZH", cantonBase: { price: 66.67, priceUnit: "CHF/M" } },
-        { cantonName: "JU", cantonEnergy: [price(0.002)], cantonComment: "Alle Kunden im Kanton Jura" },
-      ],
-    }),
-  ], notes);
-  assert.deepEqual(cantons, [
-    { canton: "JU", tariffs: ["b"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.002 }], comments: ["Alle Kunden im Kanton Jura"] },
-    { canton: "ZH", tariffs: ["a", "b"], fixed: [{ unit: "CHF_m", value: 66.67 }], energy: [{ unit: "CHF_kWh", value: 0.0016 }] },
+  const { cantons, municipalities } = regionalFeesOf(MUSTER, notes);
+  const kwh = (value: number) => [{ unit: "CHF_kWh", value }];
+  assert.deepEqual(cantons, [{ canton: "ZH", entries: [
+    { tariff: "kanton-a", name: "Kantonale Abgaben", comment: "bis 500 MWh Jahresverbrauch", fixed: [], energy: kwh(0.0016) },
+    { tariff: "kanton-b", name: "Kantonale Abgaben", comment: "ab 500 MWh Jahresverbrauch", fixed: [{ unit: "CHF_m", value: 66.67 }] },
+  ] }]);
+  // Different names are different fees (Bdorf), the same name usually variants of one fee (Cdorf).
+  assert.deepEqual(municipalities.map((m) => [m.name, m.entries.map((e) => [e.tariff, e.energy?.[0].value])]), [
+    ["Adorf", [["konzession", 0.01]]],
+    ["Bdorf", [["energieabgabe", 0.003], ["konzession", 0.015]]],
+    ["Cdorf", [["konzession", 0.012], ["konzession-zweitzaehler", 0.005]]],
+    ["Ddorf", [["konzession", 0.02]]],
   ]);
-  assert.deepEqual(municipalities, [{ number: 1705, name: "Menzingen", tariffs: ["a"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0049 }] }]);
-  assert.deepEqual([...notes], ["ZH: 2 tariffs named Abgaben are added up (a, b), check that they are not variants"]);
+  assert.equal(municipalities[2].entries[1].tariffComment, "für Zweitzähler");
+  assert.deepEqual([...notes].sort(), [
+    "Cdorf (3): 2 tariffs named Konzessionsabgabe (konzession, konzession-zweitzaehler), usually variants of one fee: mark those a household does not pay with regionalFees.optional",
+    "ZH: 2 tariffs named Kantonale Abgaben (kanton-a, kanton-b), usually variants of one fee: mark those a household does not pay with regionalFees.optional",
+  ]);
 });
 
-test("regionalFees selects tariffs by id or name, and names what the year does not have", () => {
+test("regionalFees.optional marks what a household usually does not pay, and nothing is left out", () => {
+  const notes = new Set<string>();
+  const { cantons, municipalities } = regionalFeesOf(MUSTER, notes, ["kanton-b", "konzession-zweitzaehler"]);
+  assert.deepEqual(cantons[0].entries.map((e) => [e.tariff, e.optional]), [["kanton-a", undefined], ["kanton-b", true]]);
+  assert.deepEqual(municipalities[2].entries.map((e) => [e.tariff, e.optional]), [["konzession", undefined], ["konzession-zweitzaehler", true]]);
+  assert.deepEqual([...notes], []);
+});
+
+test("a product lists every regional fee tariff of its voltage level, and names unknown optional ids", () => {
   const fee = (id: string, tariffName: string, level: number) =>
     ({ id, tariffName, tariffType: "regional_fees", tariffForm: "constant", customerVoltageLevel: level, prices: {} }) as unknown as Tariff;
   const tariffs = [fee("abgaben-a", "Abgaben", 7), fee("abgaben-b", "Abgaben", 7), fee("konzession", "Konzession", 7), fee("konzession-ne5", "Konzession", 5)];
-  assert.deepEqual(regionalFees(undefined, tariffs, 7).selected.tariffs, ["abgaben-a", "abgaben-b", "konzession"]);
-  assert.deepEqual(regionalFees({ tariffs: ["abgaben-a"], tariffNames: ["Konzession"] }, tariffs, 7).selected.tariffs, ["abgaben-a", "konzession"]);
-  assert.deepEqual(regionalFees({ tariffs: ["konzession-ne5"], tariffNames: ["Energieabgabe"] }, tariffs, 7).unknown, [
-    "regionalFees: no regional fee tariff konzession-ne5 for this voltage level",
-    "regionalFees: no regional fee tariff named Energieabgabe for this voltage level",
+  assert.deepEqual(regionalFees(undefined, tariffs, 7).selected, { tariffs: ["abgaben-a", "abgaben-b", "konzession"] });
+  const { selected, unknown } = regionalFees({ optional: ["abgaben-b", "konzession-ne5"], note: "Above 500 MWh" }, tariffs, 7);
+  assert.deepEqual(selected, { tariffs: ["abgaben-a", "abgaben-b", "konzession"], optional: ["abgaben-b"], note: "Above 500 MWh" });
+  assert.deepEqual(unknown, ["regionalFees.optional: no regional fee tariff konzession-ne5 for this voltage level"]);
+});
+
+test("an optional id covers the tariffs numbered after it, which differ only in their locations", () => {
+  assert.ok(matchesId("konzession-ca5429", ["konzession-ca5429"]));
+  assert.ok(matchesId("konzession-ca5429-12", ["konzession-ca5429"]));
+  assert.ok(!matchesId("konzession-ca5429-zweit", ["konzession-ca5429"]));
+  assert.ok(!matchesId("konzession-dbc6ab-2", ["konzession-ca5429"]));
+  const muni = (id: string, number: number, value: number, comment?: string) => ({ id, tariffName: "Konzession", ...(comment ? { comment } : {}),
+    tariffType: "regional_fees", tariffForm: "constant", prices: { municipalityTaxes: [{ municipalityNumber: number, municipalityName: `M${number}`, municipalityEnergy: [price(value)] }] } }) as unknown as Tariff;
+  const notes = new Set<string>();
+  const { municipalities } = regionalFeesOf([
+    muni("konzession-ca5429", 1, 0.015), muni("konzession-ca5429-2", 2, 0.011),
+    muni("konzession-dbc6ab", 1, 0.005, "für Zweitzähler"), muni("konzession-dbc6ab-2", 2, 0.005, "für Zweitzähler"),
+  ], notes, ["konzession-dbc6ab"]);
+  assert.deepEqual(municipalities.map((m) => m.entries.map((e) => [e.tariff, e.optional])), [
+    [["konzession-ca5429", undefined], ["konzession-dbc6ab", true]],
+    [["konzession-ca5429-2", undefined], ["konzession-dbc6ab-2", true]],
   ]);
+  assert.deepEqual([...notes], []);
 });
 
 const feeTariff = (id: string, prices: Obj) => ({ id, tariffName: id, tariffType: "regional_fees", tariffForm: "constant", prices }) as unknown as Tariff;
@@ -525,26 +568,16 @@ test("regional fees: implausible prices and caps are warnings", () => {
   assert.ok(!statesCap("Gemeindeabgabe Menzingen"));
 });
 
-test("a product year flags caps and implausible fees, and moves fees for the whole area to everywhere", () => {
+test("a product year flags caps and implausible fees", () => {
   const notes = new Set<string>();
   const fees = regionalFeesOf([
-    feeTariff("foerderbeitrag", { cantonalTaxes: [{ cantonName: "ZH", cantonEnergy: [price(0.0016)] }] }),
     feeTariff("jura", { cantonalTaxes: [{ cantonName: "JU", cantonEnergy: [price(0.002)] }] }),
     feeTariff("konzession", { municipalityTaxes: [ADELBODEN, AESCHI] }),
-  ], notes, ["foerderbeitrag"]);
-  assert.deepEqual(fees.everywhere, { tariffs: ["foerderbeitrag"], fixed: [], energy: [{ unit: "CHF_kWh", value: 0.0016 }] });
+  ], notes);
   assert.deepEqual(fees.cantons.map((c) => c.canton), ["JU"]);
-  assert.deepEqual(fees.municipalities.map((m) => [m.name, m.capped]), [["Adelboden", true], ["Aeschi (SO)", true]]);
+  assert.deepEqual(fees.municipalities.map((m) => [m.name, m.entries[0].capped]), [["Adelboden", true], ["Aeschi (SO)", true]]);
   assert.deepEqual([...notes].sort(), [
     "2 locations have a cap in the comments of the utility (capped: true), which VSE cannot express: the price per kWh applies only up to the cap",
     "Adelboden (15137): 1 CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh (comment: Deckelung in CHF/a // Plafond en CHF/an: 24): check the source before adding it",
-    "the cantonal fees of foerderbeitrag apply in the whole supply area (curation), so they are in everywhere and not under ZH",
   ]);
-});
-
-test("regionalFees.everywhere must be one of the regional fee tariffs of the product", () => {
-  const tariffs = [{ ...feeTariff("a", {}), customerVoltageLevel: 7 }, { ...feeTariff("b", {}), customerVoltageLevel: 7 }];
-  const { selected, unknown } = regionalFees({ tariffs: ["a"], everywhere: ["a", "b"] }, tariffs, 7);
-  assert.deepEqual(selected, { tariffs: ["a"], everywhere: ["a"] });
-  assert.deepEqual(unknown, ["regionalFees.everywhere: b is not a regional fee tariff of the product"]);
 });

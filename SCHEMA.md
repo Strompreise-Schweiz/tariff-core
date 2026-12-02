@@ -122,11 +122,13 @@ A component of a product is a tariff id, or an object. Without `basis`, it is de
 `curated` and need `sourceUrl`.
 
 Regional fees are not a component: they depend on where the customer lives, so they are listed by
-canton and municipality next to the total. Without `regionalFees`, a product lists every
-`regional_fees` tariff of its voltage level. `regionalFees` selects tariffs by id or name, for
-example to leave out a variant for large customers or second meters. `everywhere` names tariffs whose
-cantonal fees the utility charges in its whole supply area, although VSE lists them under one canton:
-a person sets it from the price sheet, because the data cannot tell.
+canton and municipality next to the total. A product always lists every `regional_fees` tariff of
+its voltage level, as published: the curation does not leave fees out or move them.
+`regionalFees.optional` suggests the tariffs a household in the basic supply usually does not pay,
+such as a fee above 500 MWh a year or for second meters. A website does not preselect them, the
+visitor may choose them. An id also covers the tariffs numbered after it (`-2`, `-3`, …): tariffs of
+the same name, customer group, url and comment get one id with a number each, such as a concession fee
+published as one tariff per group of municipalities.
 
 ```jsonc
 "products": [{
@@ -140,12 +142,10 @@ a person sets it from the price sheet, because the data cannot tell.
       "howToFind": "Depends on the connection. Direct metering is the usual case for a household."
     },
   },
-  "regionalFees": {                         // optional: without it, every regional fee tariff
-    "tariffs": ["regional-fees-...-94a342"],  // by id, for tariffs with the same name
-    "tariffNames": ["Konzessionsabgabe"],    // by name, combined with tariffs
-    "everywhere": ["regional-fees-...-94a342"],  // its cantonal fees apply in the whole area
+  "regionalFees": {                         // optional
+    "optional": ["regional-fees-...-321f8a"], // a household usually does not pay it
     "sourceUrl": "https://...",
-    "note": "The fee above 500 MWh is a variant for large customers."
+    "note": "Above 500 MWh a year a monthly fee instead of the price per kWh."
   }
 }]
 ```
@@ -189,12 +189,12 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
       "grid": { "tariff": "grid-...", "basis": "only" },
       "metering": { "tariff": "metering-...", "basis": "suggested", "options": ["metering-..."] }
     },
-    "regionalFees": { "tariffs": ["regional-fees-..."] }  // resolved to ids, not in the total
+    "regionalFees": { "tariffs": ["regional-fees-..."], "optional": ["regional-fees-..."] }  // ids, not in the total
   }],
   "_meta": {                        // ADDED: how the file was built
-    "schemaVersion": "3.0",         // format of this project
+    "schemaVersion": "4.0",         // format of this project
     "vseVersion": "1.0.1",          // VSE definition the file follows
-    "generator": { "name": "tariff-core", "version": "6.0.0", "url": "..." },
+    "generator": { "name": "tariff-core", "version": "7.0.0", "url": "..." },
     "year": 2026,
     "pricesExcludeVat": true,
     "source": [{ "name": "ekz-all", "url": "...", "sha256": "..." }],
@@ -242,19 +242,24 @@ read it.
     "dynamic": []                   // components whose price per kWh changes daily
   },
   "missing": [],                    // components without a tariff, not in the total
-  "regionalFees": {                 // not in the total: add everywhere, canton and municipality
+  "regionalFees": {                 // not in the total: one entry per tariff and location, as published
     "tariffs": ["regional-fees-..."],
-    "everywhere": {                 // only if the curation sets everywhere
-      "tariffs": ["regional-fees-..."], "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0016}]
-    },
     "cantons": [{
-      "canton": "JU", "tariffs": ["regional-fees-..."],
-      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.002}]
+      "canton": "ZH", "entries": [
+        { "tariff": "regional-fees-...-94a342", "name": "Gemeinde- und Kantonalabgaben",
+          "comment": "Kantonale Abgaben ZH bis 500 MWh Jahresverbrauch",
+          "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.0016}] },
+        { "tariff": "regional-fees-...-321f8a", "name": "Gemeinde- und Kantonalabgaben",
+          "comment": "Kantonale Abgaben ZH ab 500 MWh Jahresverbrauch",
+          "fixed": [{"unit": "CHF_m", "value": 66.67}], "energy": [{"unit": "CHF_kWh", "value": 0}], "optional": true }
+      ]
     }],
     "municipalities": [{
-      "number": 15508, "name": "Aeschi (SO)", "tariffs": ["regional-fees-..."],
-      "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.011}],
-      "comments": ["Deckelung in CHF/a // Plafond en CHF/an: 300"], "capped": true
+      "number": 15508, "name": "Aeschi (SO)", "entries": [
+        { "tariff": "regional-fees-...", "name": "Konzessionsabgabe/Redevance de concession",
+          "comment": "Deckelung in CHF/a // Plafond en CHF/an: 300",
+          "fixed": [], "energy": [{"unit": "CHF_kWh", "value": 0.011}], "capped": true }
+      ]
     }]
   },
   "components": {
@@ -285,15 +290,29 @@ read it.
   every customer with a meter, so it belongs to what a household pays. It is the same for every
   customer of the product. `integrated` in the day files is different: energy and grid only, as in HDN.
 - `regionalFees` holds the fees that depend on the location, from the `regional_fees` tariffs of the
-  product. `cantons` has one entry per canton of `cantonalTaxes`, `municipalities` one per
-  `municipalityNumber` of `municipalityTaxes`, each summed over these tariffs. What a customer pays:
+  product. `cantons` has one item per canton of `cantonalTaxes`, `municipalities` one per
+  `municipalityNumber` of `municipalityTaxes`. Each lists its `entries` as published: one per tariff,
+  nothing summed, nothing left out. Entries with different names are different fees; entries with the
+  same name are usually variants of one fee. What a customer pays:
 
-  **total + `everywhere` + the entry of their canton + the entry of their municipality**, where these exist.
+  **total + one entry per name of their canton + one entry per name of their municipality**, where
+  these exist. `optional` marks the entries the curation suggests a household does not pay. If a
+  location has more than one entry of the same name that is not optional, `_meta.notes` names it.
 
   An entry has monthly prices in `fixed` and the price per kWh in `energy`, or in `windows` if it
-  depends on the time. For a dynamic product it is added to every quarter hour. If several tariffs
-  of the same name have an entry for the same location, `_meta.notes` says so: a person checks that
-  they are not variants, and leaves a variant out with `regionalFees` in the curation.
+  depends on the time. For a dynamic product it is added to every quarter hour. `name` is the
+  `tariffName`, `tariffComment` the comment of the tariff, `comment` the comment of the entry.
+
+  Example of a fictional utility, with every case:
+
+  | Location | Entries | A customer pays |
+  |---|---|---|
+  | Canton ZH | Kantonale Abgaben, up to 500 MWh and above 500 MWh (`optional`) | one of them |
+  | Adorf | Konzessionsabgabe | it |
+  | Bdorf | Konzessionsabgabe and Energieabgabe | both, they have different names |
+  | Cdorf | Konzessionsabgabe, and Konzessionsabgabe für Zweitzähler (`optional`) | one of them |
+  | Edorf | Konzessionsabgabe, and Zweitzählerabgabe (`optional`) | the first, the second only with a second meter |
+  | Ddorf (ZG) | Konzessionsabgabe, no cantonal fee for ZG | it |
 - `capped` marks an entry whose comment states a cap, such as "Deckelung in CHF/a // Plafond en
   CHF/an: 300". VSE cannot express a cap, so the price per kWh applies only up to it. `_meta.notes`
   counts these entries, and names every entry above 0.10 CHF/kWh as implausible.
@@ -322,7 +341,7 @@ hourly value of the API becomes four equal quarter-hour values (HDN 5.3).
 - **`products/<id>/<year>/`**: for each product with a dynamic tariff, every component of its total per
   quarter hour. The day prices of its dynamic tariffs, and from the yearly file everything else: base
   prices, metering, fixed energy or grid prices. The regional fees of the location are added from
-  `regionalFees` of the product year.
+  `regionalFees` of the product year, for the location and variants the customer chooses.
 
 ```jsonc
 {
@@ -356,7 +375,7 @@ Rules for a product day:
 - `metering` is an addition: HDN table 3 has no such type.
 - Power prices are written as `CHF_kW_m` or `CHF_kW_y`.
 - Regional fees are not in a product day, because they depend on the location. They are a fixed
-  amount per kWh or month: add the entries of `regionalFees` in the product year.
+  amount per kWh or month: add the chosen entries of `regionalFees` in the product year.
 
 Rules for consumers:
 

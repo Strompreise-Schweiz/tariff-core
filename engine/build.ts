@@ -50,7 +50,7 @@ Exits with 1 if a year has errors.
 
 // The files of this project follow this version of the VSE definition. Sources may follow any.
 const WRITTEN_VSE_VERSION = "1.0.1";
-const SCHEMA_VERSION = "3.0";
+const SCHEMA_VERSION = "4.0";
 const GENERATOR = { name: "tariff-core", version: engine.version, url: "https://github.com/Strompreise-Schweiz/tariff-core" };
 type RepairedTariff = RepairedDocument["tariffs"][number];
 

@@ -240,7 +240,7 @@ test("each component says where its choice comes from, and the product is verifi
   const ids = Object.fromEntries(document.tariffs.filter((t: Obj) => t.customerVoltageLevel === 7).map((t: Obj) => [t.tariffName, t.id]));
   const curated = { id: "standard", name: "Standard", default: true, components: {
     electricity: ids["Energie Erneuerbar"], grid: ids["Netz 400ST"], metering: ids["Messung"],
-  }, regionalFees: { tariffs: [ids["Abgaben"]] } };
+  } };
   const { products, issues } = resolveProducts([curated], document.tariffs);
   assert.deepEqual(issues, []);
   assert.deepEqual(Object.fromEntries(Object.entries(products[0].components).map(([slot, c]) => [slot, c.basis])),
@@ -376,7 +376,7 @@ test("a left-out fee tariff is removed from the regional fees of a product", () 
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
     id: "p", name: "P", status: "suggested",
     components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" },
-    regionalFees: { tariffs: ["regional-fees-abgaben-ne7"] },
+    regionalFees: { optional: ["regional-fees-abgaben-ne7"] },
   }] });
   assert.equal(buildUtility(root), 0);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];

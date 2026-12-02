@@ -485,7 +485,7 @@
             "tariffs"
           ],
           "additionalProperties": false,
-          "description": "The regional fee tariffs whose cantonal and municipal fees the product lists. They are not in the total, because they depend on where the customer lives.",
+          "description": "The regional fee tariffs of the voltage level, whose cantonal and municipal fees the product lists. They are not in the total, because they depend on where the customer lives.",
           "properties": {
             "tariffs": {
               "type": "array",
@@ -493,12 +493,12 @@
                 "type": "string"
               }
             },
-            "everywhere": {
+            "optional": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "The tariffs whose cantonal fees apply in the whole supply area."
+              "description": "The tariffs suggested as optional in the curation: a household in the basic supply usually does not pay them."
             },
             "sourceUrl": {
               "type": "string",

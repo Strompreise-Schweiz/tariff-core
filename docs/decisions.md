@@ -90,18 +90,28 @@ entries. For a dynamic product they are a fixed amount added to every quarter ho
 
 Earlier, a fee without municipalities was put in the total as "a fee for everybody". That does not
 hold: BKW lists the energy fee of the canton of Jura under `JU`, paid only in the Jura. EKZ lists its
-promotion fee of 0.16 Rp./kWh under `ZH`, although its price sheet charges it to all its customers,
-also those in Menzingen (ZG). The data cannot tell these apart, so the product lists what the utility
-reports, and the visitor chooses. Where a price sheet says otherwise, a person sets `everywhere` in the
-curation: the cantonal fees of these tariffs go to `regionalFees.everywhere`, which is always added.
-The rule is never guessed from the data.
+promotion fee of 0.16 Rp./kWh under `ZH`, and has no cantonal fee for Menzingen (ZG). The data cannot
+tell more than this, so the product lists what the utility reports, and the visitor chooses. If a
+utility charges a fee elsewhere too, its file must say so: the curation does not move fees.
 
 The data also cannot tell whether two entries for the same location add up or are variants: EKZ
-publishes three tariffs named "Gemeinde- und Kantonalabgaben", and one of them, CHF 66.67 per month,
-applies only above 500 MWh. VSE has no field for this: `standardBasegroup` is false for regional fees,
-`customerType` is free text. So each location sums the entries of the product's tariffs, a note names
-locations with several tariffs of the same name, and `regionalFees` in the curation leaves a variant out, by id where
-names repeat.
+publishes two tariffs named "Gemeinde- und Kantonalabgaben" for `ZH`, one of 0.16 Rp./kWh up to
+500 MWh a year and one of CHF 66.67 per month above. BKW lists a concession fee and a concession fee
+for second meters under the same name, and in the Jura a concession fee and an energy fee under
+different names. VSE has no field for this: `standardBasegroup` is false for regional fees,
+`customerType` is free text. So nothing is summed and nothing is left out: each location lists one
+entry per tariff, as published. Entries with different names are different fees, entries with the
+same name usually variants of one fee, and a note names them. The curation only suggests, with
+`regionalFees.optional`, which tariffs a household in the basic supply usually does not pay, such as
+the EKZ fee above 500 MWh or the BKW fees for second meters, which BKW publishes under the name of
+the concession fee and under a name of their own. A website does not preselect them, and the visitor
+may choose them. The name alone cannot tell this: a fee for second meters with its own name is not a
+fee that adds up for a household with one meter.
+
+An earlier version summed the entries per location, left variants out with a selection by id or
+name, and moved fees to the whole supply area with `everywhere`. A selection by name kept the BKW fee
+for second meters, so it was added to the fee of 20 municipalities. Listing the entries as published
+avoids such decisions in the data.
 
 ## A product day holds every component, per quarter hour
 

@@ -291,27 +291,14 @@
         "regionalFees": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The regional fee tariffs of the product. Without it, every regional fee tariff of its voltage level. tariffs and tariffNames can be combined. Use tariffs for tariffs with the same name that are alternatives, such as a fee for large customers.",
+          "description": "The regional fees of the product. It always lists every regional fee tariff of its voltage level, as the utility publishes them: the curation only suggests.",
           "properties": {
-            "tariffs": {
+            "optional": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Tariff ids."
-            },
-            "tariffNames": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "everywhere": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Tariff ids among the selected whose cantonal fees apply in the whole supply area, such as a fee listed under one canton but charged to every customer of the utility. Set it from the price sheet, with note or sourceUrl."
+              "description": "Tariff ids a household in the basic supply usually does not pay, such as a fee above 500 MWh a year or for second meters: a website does not preselect them. An id also covers the tariffs numbered after it (id-2, id-3, …), which differ only in their locations. A suggestion, a visitor may choose them."
             },
             "sourceUrl": {
               "type": "string",

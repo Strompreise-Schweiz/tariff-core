@@ -1,7 +1,7 @@
 /**
  * Proposes which tariffs form a product, because the VSE format has no link between electricity,
  * grid and metering. A person checks each proposal against the price sheet. Regional fees are not
- * proposed: without regionalFees a product lists every regional fee tariff of its voltage level.
+ * proposed: a product lists every regional fee tariff of its voltage level, as published.
  * No Node APIs.
  */
 import { candidates, fitsLevel } from "./product-spec.ts";

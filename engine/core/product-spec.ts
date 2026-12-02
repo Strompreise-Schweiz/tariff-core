@@ -41,7 +41,7 @@ export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): {
     const components: Product["components"] = {};
     for (const [slot, value] of Object.entries(product.components) as [ProductSlot, CuratedProduct["components"][ProductSlot]][]) {
       if (!SLOTS.includes(slot)) {
-        error("product_unknown_slot", `${slot} is not a component of a product: regional fees are selected with regionalFees`);
+        error("product_unknown_slot", `${slot} is not a component of a product: regional fees are listed in regionalFees`);
         continue;
       }
       const given = typeof value === "string" ? { tariff: value } : { ...value! };
@@ -69,31 +69,31 @@ export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): {
 }
 
 /**
- * The regional fee tariffs of a product: those with an id or name of the selection, or every regional
- * fee tariff of the voltage level without one. everywhere must be among them. unknown names what the
- * selection has but the year not.
+ * Whether a tariff id is one of the given ids, or numbered after one (id-2, id-3, …): assignIds numbers
+ * tariffs that differ only in their locations and prices, such as a concession fee per municipality.
+ */
+export function matchesId(id: string, ids: string[]): boolean {
+  return ids.some((given) => id === given || (id.startsWith(`${given}-`) && /^\d+$/.test(id.slice(given.length + 1))));
+}
+
+/**
+ * The regional fee tariffs of a product: every regional fee tariff of its voltage level, as the utility
+ * publishes them. The curation only suggests which are optional, and they must be among them. unknown names what the
+ * curation has but the year not.
  */
 export function regionalFees(selection: RegionalFeeSelection | undefined, tariffs: Tariff[], level: number | undefined):
   { selected: Product["regionalFees"]; unknown: string[] } {
   const fees = candidates(tariffs, "regional_fees", level);
-  const { tariffs: ids, tariffNames: names, everywhere = [], sourceUrl, note } = selection ?? {};
-  const chosen = ids || names
-    ? fees.filter((t) => ids?.includes(t.id) || names?.includes(t.tariffName))
-    : fees;
-  const unknown = [
-    ...(ids ?? []).filter((id) => !fees.some((t) => t.id === id)).map((id) => `regionalFees: no regional fee tariff ${id} for this voltage level`),
-    ...(names ?? []).filter((name) => !fees.some((t) => t.tariffName === name)).map((name) => `regionalFees: no regional fee tariff named ${name} for this voltage level`),
-    ...everywhere.filter((id) => !chosen.some((t) => t.id === id)).map((id) => `regionalFees.everywhere: ${id} is not a regional fee tariff of the product`),
-  ];
-  const valid = everywhere.filter((id) => chosen.some((t) => t.id === id));
+  const { optional = [], sourceUrl, note } = selection ?? {};
+  const known = optional.filter((id) => fees.some((t) => matchesId(t.id, [id])));
   return {
     selected: {
-      tariffs: chosen.map((t) => t.id),
-      ...(valid.length ? { everywhere: valid } : {}),
+      tariffs: fees.map((t) => t.id),
+      ...(known.length ? { optional: known } : {}),
       ...(sourceUrl ? { sourceUrl } : {}),
       ...(note ? { note } : {}),
     },
-    unknown,
+    unknown: optional.filter((id) => !known.includes(id)).map((id) => `regionalFees.optional: no regional fee tariff ${id} for this voltage level`),
   };
 }
 

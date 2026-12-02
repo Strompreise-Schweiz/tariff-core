@@ -14,7 +14,7 @@ export function statesCap(comment: unknown): boolean {
   return typeof comment === "string" && CAP.test(comment);
 }
 
-export interface FeeEntry {
+export interface TaxEntry {
   tariff: Tariff;
   kind: "canton" | "municipality";
   tax: RegionalTax;
@@ -26,15 +26,15 @@ export interface FeeEntry {
 }
 
 /** Every cantonal and municipal entry of the regional fee tariffs. */
-export function feeEntries(tariffs: Tariff[]): FeeEntry[] {
+export function feeEntries(tariffs: Tariff[]): TaxEntry[] {
   return tariffs.filter((t) => t.tariffType === "regional_fees").flatMap((tariff) => [
-    ...(tariff.prices.cantonalTaxes ?? []).map((tax): FeeEntry => entry(tariff, "canton", tax, String(tax.cantonName ?? ""), tax.cantonComment, tax.cantonEnergy)),
-    ...(tariff.prices.municipalityTaxes ?? []).map((tax): FeeEntry =>
+    ...(tariff.prices.cantonalTaxes ?? []).map((tax): TaxEntry => entry(tariff, "canton", tax, String(tax.cantonName ?? ""), tax.cantonComment, tax.cantonEnergy)),
+    ...(tariff.prices.municipalityTaxes ?? []).map((tax): TaxEntry =>
       entry(tariff, "municipality", tax, `${tax.municipalityName ?? ""} (${tax.municipalityNumber})`, tax.municipalityComment, tax.municipalityEnergy)),
   ]);
 }
 
-function entry(tariff: Tariff, kind: FeeEntry["kind"], tax: RegionalTax, label: string, comment: unknown, energy: RegionalTax["cantonEnergy"]): FeeEntry {
+function entry(tariff: Tariff, kind: TaxEntry["kind"], tax: RegionalTax, label: string, comment: unknown, energy: RegionalTax["cantonEnergy"]): TaxEntry {
   const prices = (energy ?? []).filter((p) => p.priceUnit === "CHF/kWh").map((p) => p.price);
   return {
     tariff, kind, tax, label,
@@ -43,12 +43,12 @@ function entry(tariff: Tariff, kind: FeeEntry["kind"], tax: RegionalTax, label: 
   };
 }
 
-export function isImplausible(entry: FeeEntry): boolean {
+export function isImplausible(entry: TaxEntry): boolean {
   return entry.perKwh !== undefined && entry.perKwh > MAX_FEE_PER_KWH;
 }
 
 /** What an implausible fee looks like in a message. */
-export function implausibleText(entry: FeeEntry): string {
+export function implausibleText(entry: TaxEntry): string {
   return `${entry.label}: ${entry.perKwh} CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh${entry.comment ? ` (comment: ${entry.comment})` : ""}`;
 }
 

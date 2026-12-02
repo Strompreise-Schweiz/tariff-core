@@ -172,7 +172,7 @@
         "cantons",
         "municipalities"
       ],
-      "description": "The regional fees, not in the total because they depend on where the customer lives. Add everywhere, the entry of the canton and the entry of the municipality, where they exist. Each entry is the sum over the regional fee tariffs of the product.",
+      "description": "The regional fees, not in the total because they depend on where the customer lives. Each canton and municipality lists the entries of the regional fee tariffs as published, one per tariff. A customer pays the total plus the fees of their canton and of their municipality: entries with different names are different fees, entries with the same name usually variants of one fee.",
       "properties": {
         "tariffs": {
           "type": "array",
@@ -188,46 +188,6 @@
         "note": {
           "type": "string"
         },
-        "everywhere": {
-          "type": "object",
-          "required": [
-            "tariffs",
-            "fixed"
-          ],
-          "description": "Cantonal fees that apply in the whole supply area, as set in the curation: always add them. Absent if there are none.",
-          "properties": {
-            "tariffs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "The regional fee tariffs with an entry for this location."
-            },
-            "fixed": {
-              "$ref": "#/$defs/Prices",
-              "description": "Monthly prices (CHF_m), if any."
-            },
-            "energy": {
-              "$ref": "#/$defs/Prices",
-              "description": "The price per kWh if it applies all the time."
-            },
-            "windows": {
-              "type": "array",
-              "description": "Else the prices per Swiss wall-clock window, as in total.windows, with total only."
-            },
-            "comments": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "The comments of the utility, such as a cap per year."
-            },
-            "capped": {
-              "const": true,
-              "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
-            }
-          }
-        },
         "cantons": {
           "type": "array",
           "description": "The fees by canton, from cantonalTaxes of VSE.",
@@ -235,43 +195,18 @@
             "type": "object",
             "required": [
               "canton",
-              "tariffs",
-              "fixed"
+              "entries"
             ],
             "properties": {
               "canton": {
                 "type": "string",
                 "description": "Abbreviation as in VSE, such as ZH."
               },
-              "tariffs": {
+              "entries": {
                 "type": "array",
                 "items": {
-                  "type": "string"
-                },
-                "description": "The regional fee tariffs with an entry for this location."
-              },
-              "fixed": {
-                "$ref": "#/$defs/Prices",
-                "description": "Monthly prices (CHF_m), if any."
-              },
-              "energy": {
-                "$ref": "#/$defs/Prices",
-                "description": "The price per kWh if it applies all the time."
-              },
-              "windows": {
-                "type": "array",
-                "description": "Else the prices per Swiss wall-clock window, as in total.windows, with total only."
-              },
-              "comments": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "The comments of the utility, such as a cap per year."
-              },
-              "capped": {
-                "const": true,
-                "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
+                  "$ref": "#/$defs/FeeEntry"
+                }
               }
             }
           }
@@ -284,8 +219,7 @@
             "required": [
               "number",
               "name",
-              "tariffs",
-              "fixed"
+              "entries"
             ],
             "properties": {
               "number": {
@@ -295,35 +229,11 @@
               "name": {
                 "type": "string"
               },
-              "tariffs": {
+              "entries": {
                 "type": "array",
                 "items": {
-                  "type": "string"
-                },
-                "description": "The regional fee tariffs with an entry for this location."
-              },
-              "fixed": {
-                "$ref": "#/$defs/Prices",
-                "description": "Monthly prices (CHF_m), if any."
-              },
-              "energy": {
-                "$ref": "#/$defs/Prices",
-                "description": "The price per kWh if it applies all the time."
-              },
-              "windows": {
-                "type": "array",
-                "description": "Else the prices per Swiss wall-clock window, as in total.windows, with total only."
-              },
-              "comments": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "The comments of the utility, such as a cap per year."
-              },
-              "capped": {
-                "const": true,
-                "description": "A comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
+                  "$ref": "#/$defs/FeeEntry"
+                }
               }
             }
           }
@@ -442,6 +352,53 @@
               "fixed"
             ]
           }
+        }
+      }
+    },
+    "FeeEntry": {
+      "type": "object",
+      "required": [
+        "tariff",
+        "name",
+        "fixed"
+      ],
+      "description": "The cantonal or municipal fee of one regional fee tariff for one location, as the utility publishes it. Nothing is summed.",
+      "properties": {
+        "tariff": {
+          "type": "string",
+          "description": "The id of the tariff in tariffs/<year>.json."
+        },
+        "name": {
+          "type": "string",
+          "description": "tariffName of the tariff. Entries of one location with the same name are usually variants of one fee, entries with different names different fees."
+        },
+        "tariffComment": {
+          "type": "string",
+          "description": "comment of the tariff, such as für Zweitzähler."
+        },
+        "comment": {
+          "type": "string",
+          "description": "cantonComment or municipalityComment of the entry, such as bis 500 MWh Jahresverbrauch."
+        },
+        "fixed": {
+          "$ref": "#/$defs/Prices",
+          "description": "Monthly prices (CHF_m), if any."
+        },
+        "energy": {
+          "$ref": "#/$defs/Prices",
+          "description": "The price per kWh if it applies all the time."
+        },
+        "windows": {
+          "type": "array",
+          "description": "Else the prices per Swiss wall-clock window, as in total.windows, with total only."
+        },
+        "capped": {
+          "const": true,
+          "description": "The comment states a cap, which VSE cannot express: the price per kWh applies only up to it."
+        },
+        "optional": {
+          "const": true,
+          "description": "Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it, so a website does not preselect it."
         }
       }
     }
