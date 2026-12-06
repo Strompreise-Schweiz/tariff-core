@@ -63,8 +63,8 @@ components. A product with a dynamic tariff also has its day files.
 
 One product per year is marked `default`: what a household in the basic supply gets without
 choosing anything. It is the first thing a visitor needs, so the index and the status page start
-with it. VSE 1.0.1 has `standardBasegroup` for one electricity and one grid tariff, and
-`suggest-products.ts` proposes that pair as the product `standard`. 
+with it. VSE 1.0.1 has `standardBasegroup` for one electricity and one grid tariff.
+
 ## Each component says where its choice comes from
 
 VSE 1.0.1 marks the standard tariff only for electricity and grid (`standardBasegroup`), and says it
@@ -72,10 +72,10 @@ should be false for metering and regional fees. It has no products and no select
 So a product cannot be "given" or "suggested" as a whole: energy and grid of the standard product come
 from the utility, metering and fees are a choice. Every component therefore has a `basis`:
 `standardBasegroup`, `only` (the only tariff of its type at the voltage level), `curated` (checked by a
-person, with `sourceUrl`) or `suggested`. The product is `verified` when no component is `suggested`.
+person, with `sourceUrl`), `suggested` or `choice`.
 
 Most utilities have more than one metering tariff. A household usually has one of them: direct
-metering at network level 7. So the product keeps one tariff in the total and lists the others as
+metering at network level 7. So a curated product keeps one tariff in the total and lists the others as
 `options`, each with its prices. A small utility with one metering tariff needs none of this: its
 component is `only`.
 
@@ -129,17 +129,40 @@ On 2026-11-14 the EKZ API answered with 96 intervals that had only the monthly b
 per kWh, before it published the day. The old check counted intervals and called it complete. Now
 every interval must have a price per kWh.
 
-## Products are curated, not derived
+## The standard product comes from the utility
+
+Nobody can put together the standard product of 600 utilities by hand, and it is not this project's
+decision: the utility knows what a household gets without choosing. So `build.ts` makes the product
+`standard` from the electricity and grid tariff marked with `standardBasegroup`, unless the curation
+has a default product. If the utility marks none or several, there is no standard product, the tariffs
+are published all the same, and the issue is for the utility. VSE does not say which metering tariff
+belongs to it. With several, none is in the total and the customer chooses, as with regional fees.
+
+A broken standard tariff is left out like any other. It costs the standard product, not the year.
+
+## The open data has no mark "verified"
+
+Until version 8 a product was `verified` when no component was `suggested`. That said where the choice
+came from, not that anybody had compared the prices, and a utility with its own repo could set it
+itself. The field is gone. `basis` says where each choice comes from. Whether the operator of
+strompreise-schweiz.ch has checked a product is shown on that website, where only they can set it.
+
+## Issues have an owner and are translated by the consumer
+
+`checks.json` lists what the checks find. Some of it only the utility can fix, some only this project,
+and some is for information. A website that shows all of it would blame a utility for things it cannot
+change, so each issue has an `owner`. The text is not translated here: a better wording would need a
+rebuild of every utility. Issues carry `code` and `params`, and the website writes the sentence.
+
+## Other products are curated, not derived
 
 The VSE format has no link between `electricity`, `grid`, `metering` and `regional_fees`. EKZ confirmed
 in January 2026 that the assignment follows from the tariff type, and that the base price belongs to
 energy and not to the grid. This does not decide which of several grid tariffs goes with which energy
 tariff. `tariffName` is not unique either: EKZ repeats names across voltage levels.
 
-So `suggest-products.ts` proposes combinations and a person verifies them against the price sheet.
-`status` shows which is which. A wrong automatic assignment would cause wrong invoices, so it must
-not look verified.
-
+So `suggest-products.ts` proposes combinations for products besides the standard product, and a person
+checks them against the price sheet. `basis` shows which is which.
 
 ## Clusters are parallel tariffs
 

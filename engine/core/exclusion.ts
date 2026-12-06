@@ -16,6 +16,8 @@ export interface ExcludedTariff {
   customerVoltageLevel?: number;
   /** What is wrong, one entry per error. */
   problems: string[];
+  /** The same by code, for a website that translates. path is the field in the tariff, value what the source has. */
+  issues: { code: string; path?: string; value?: string; params?: Issue["params"] }[];
 }
 
 // Each round can reveal errors that the previous one hid: documentIssues stops at schema errors.
@@ -36,12 +38,15 @@ function valueAt(tariff: Tariff, where: string): unknown {
 }
 
 /** What is wrong, with the value the source has, such as: municipalityNumber: must be integer, is "#N/A". */
-function problem(issue: Issue, tariff: Tariff): string {
-  const where = issue.path?.replace(/^tariffs\/\d+\/?/, "");
-  if (!where) return `[${issue.code}] ${issue.message}`;
-  const value = valueAt(tariff, where);
-  const shown = value === undefined ? "" : `, is ${JSON.stringify(value).slice(0, 80)}`;
-  return `${where}: ${issue.message}${shown}`;
+function problem({ code, message, path, params }: Issue, tariff: Tariff): { text: string; issue: ExcludedTariff["issues"][number] } {
+  const where = path?.replace(/^tariffs\/\d+\/?/, "");
+  if (!where) return { text: `[${code}] ${message}`, issue: { code, ...(params ? { params } : {}) } };
+  const found = valueAt(tariff, where);
+  const value = found === undefined ? undefined : JSON.stringify(found).slice(0, 80);
+  return {
+    text: `${where}: ${message}${value === undefined ? "" : `, is ${value}`}`,
+    issue: { code, path: where, ...(value === undefined ? {} : { value }) },
+  };
 }
 
 /**
@@ -54,7 +59,7 @@ export function excludeBrokenTariffs(document: TariffDocument, check: (document:
   let current = document;
   let issues = check(current);
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const broken = new Map<number, string[]>();
+    const broken = new Map<number, ReturnType<typeof problem>[]>();
     for (const issue of issues.filter((i) => i.severity === "error")) {
       const index = tariffIndex(issue, current.tariffs);
       if (index !== undefined) broken.set(index, [...(broken.get(index) ?? []), problem(issue, current.tariffs[index])]);
@@ -62,7 +67,7 @@ export function excludeBrokenTariffs(document: TariffDocument, check: (document:
     if (broken.size === 0 || broken.size === current.tariffs.length) break;
     for (const [index, problems] of broken) {
       const { id, tariffName, tariffType, customerType, customerVoltageLevel } = current.tariffs[index];
-      excluded.push({ id, tariffName, tariffType, customerType, ...(customerVoltageLevel === undefined ? {} : { customerVoltageLevel }), problems });
+      excluded.push({ id, tariffName, tariffType, customerType, ...(customerVoltageLevel === undefined ? {} : { customerVoltageLevel }), problems: problems.map((p) => p.text), issues: problems.map((p) => p.issue) });
     }
     const removed = new Set([...broken.keys()].map((index) => current.tariffs[index].id));
     current = {

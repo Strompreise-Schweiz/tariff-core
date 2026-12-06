@@ -282,7 +282,7 @@ function productRepo(): string {
 }
 
 const PRODUCT = {
-  id: "erneuerbar-400d", name: "Energie Erneuerbar + Netz 400D", status: "suggested",
+  id: "erneuerbar-400d", name: "Energie Erneuerbar + Netz 400D",
   components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400d-ne7", metering: "metering-messung-ne7" },
 };
 
@@ -367,7 +367,7 @@ test("a product year has every component and the total per window", () => {
   writeJsonFile(path.join(root, "curation/2026.json"), {
     year: 2026,
     products: [{
-      id: "erneuerbar-400st", name: "Energie Erneuerbar + Netz 400ST", status: "suggested", default: true,
+      id: "erneuerbar-400st", name: "Energie Erneuerbar + Netz 400ST", default: true,
       components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", metering: "metering-messung-ne7" },
     }],
   });
@@ -460,7 +460,7 @@ test("metering options and the fees by canton and municipality are listed next t
   assert.deepEqual(doc.components.metering.options, [{ id: "metering-messung-wandler-ne7", tariffName: "Messung Wandler", comment: "ohne MwSt.",
     fixed: [{ unit: "CHF_m", value: 25 }] }]);
   assert.equal(doc.components.metering.basis, "suggested");
-  assert.equal(doc.status, "suggested");
+  assert.ok(!("status" in doc));
   // The total has no regional fees: they depend on the location.
   assert.ok(doc.total.windows.every((w: Obj) => !("regional_fees" in w)));
   assert.equal(doc.regionalFees.sourceUrl, "https://example.ch/tarife.pdf");
@@ -471,6 +471,22 @@ test("metering options and the fees by canton and municipality are listed next t
     [12389, "Menzingen", [["Abgaben", 0.0049, undefined, undefined]]],
     [261, "Zürich", [["Abgabe Zweitzähler", 0.005, undefined, undefined], ["Gemeindeabgabe", 0.012, "Cap 24 CHF a year", true]]],
   ]);
+});
+
+test("with several metering tariffs the automatic standard product leaves the choice to the customer", () => {
+  const root = productRepo();
+  setNow("2026-07-02T10:00:00Z");
+  const source = ekzLike();
+  for (const tariff of source.tariffs) tariff.standardBasegroup = ["Energie Erneuerbar", "Netz 400ST"].includes(tariff.tariffName);
+  source.tariffs.push({ ...structuredClone(source.tariffs[5]), tariffName: "Messung Wandler", prices: { base: { price: 25, priceUnit: "CHF/M" } } });
+  writeJsonFile(path.join(root, "curation/2026.source.json"), source);
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026 });
+  assert.equal(build(root), 0);
+  const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
+  assert.deepEqual(schemaIssues(doc, "product"), []);
+  assert.deepEqual([doc.default, doc.missing, doc.components.metering.basis, doc.components.metering.tariff], [true, ["metering"], "choice", undefined]);
+  assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.tariffName, o.fixed[0].value]), [["Messung", 5], ["Messung Wandler", 25]]);
+  assert.deepEqual(doc.total.fixed.total, [{ unit: "CHF_m", value: 3 }]);
 });
 
 // The fictional utility of SCHEMA.md: every case of regional fees.
@@ -566,6 +582,18 @@ test("regional fees: implausible prices and caps are warnings", () => {
   assert.match(issues[1].message, /^2 cantonal or municipal fees state a cap/);
   assert.ok(statesCap("max. CHF 300 pro Jahr"));
   assert.ok(!statesCap("Gemeindeabgabe Menzingen"));
+  // BKW exports a missing cap as None or -.
+  assert.ok(!statesCap("Deckelung in CHF/a // Plafond en CHF/an: None"));
+  assert.ok(!statesCap("Deckelung in CHF/a // Plafond en CHF/an: -"));
+});
+
+test("regional fees a customer cannot tell apart are duplicates or ambiguous", () => {
+  const found = (...taxes: Obj[]) => regionalFeeIssues(taxes.map((tax, i) => ({ ...feeTariff("konzession", { municipalityTaxes: [tax] }), id: `k-${i}` }) as Tariff))
+    .filter((i) => i.code.endsWith("_regional_fee") && i.code !== "capped_regional_fee").map((i) => [i.code, i.params]);
+  assert.deepEqual(found(BOLLIGEN, BOLLIGEN), [["duplicate_regional_fee", { place: "Bolligen (352)", count: 2 }]]);
+  assert.deepEqual(found(BOLLIGEN, { ...BOLLIGEN, municipalityEnergy: [price(0.011)] }), [["ambiguous_regional_fee", { place: "Bolligen (352)", count: 2 }]]);
+  // A comment tells them apart, as at EKZ.
+  assert.deepEqual(found(BOLLIGEN, { ...BOLLIGEN, municipalityComment: "ab 500 MWh" }), []);
 });
 
 test("a product year flags caps and implausible fees", () => {
@@ -575,9 +603,9 @@ test("a product year flags caps and implausible fees", () => {
     feeTariff("konzession", { municipalityTaxes: [ADELBODEN, AESCHI] }),
   ], notes);
   assert.deepEqual(fees.cantons.map((c) => c.canton), ["JU"]);
-  assert.deepEqual(fees.municipalities.map((m) => [m.name, m.entries[0].capped]), [["Adelboden", true], ["Aeschi (SO)", true]]);
+  assert.deepEqual(fees.municipalities.map((m) => [m.name, m.entries[0].capped, m.entries[0].implausible]), [["Adelboden", true, true], ["Aeschi (SO)", true, undefined]]);
   assert.deepEqual([...notes].sort(), [
     "2 locations have a cap in the comments of the utility (capped: true), which VSE cannot express: the price per kWh applies only up to the cap",
-    "Adelboden (15137): 1 CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh (comment: Deckelung in CHF/a // Plafond en CHF/an: 24): check the source before adding it",
+    "Adelboden (15137): 1 CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh (comment: Deckelung in CHF/a // Plafond en CHF/an: 24): do not add it to a total",
   ]);
 });

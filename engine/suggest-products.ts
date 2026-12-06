@@ -9,11 +9,12 @@ import { readJson } from "./lib/files.ts";
 const USAGE = `
 Proposes which tariffs form a product, because the VSE format has no link between electricity,
 grid and metering. It matches on voltage level and customer group and prints
-candidates with status "suggested". Regional fees are not part of the proposal: a product lists
+candidates. Regional fees are not part of the proposal: a product lists
 every regional fee tariff of its voltage level, as published.
 
-A person checks them against the price sheet, sets "verified" plus sourceUrl and copies them to
-curation/<year>.json.
+The standard product needs no entry: build.ts makes it from the tariffs the utility marks with
+standardBasegroup. Copy other products to curation/<year>.json, with sourceUrl if you checked them
+against the price sheet.
 
 Usage, from the root of an org repo (in the hub: from utilities/<slug>/):
 

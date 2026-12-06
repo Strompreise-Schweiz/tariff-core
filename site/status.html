@@ -162,7 +162,7 @@ async function productCell(slug, index) {
   const fixed = value(doc.total.fixed, "CHF_m");
   const range = perKwh.length ? (Math.min(...perKwh) === Math.max(...perKwh) ? rappen(perKwh[0]) : `${rappen(Math.min(...perKwh))} to ${rappen(Math.max(...perKwh))}`) : null;
   return h("div", null,
-    h("div", { class: "line" }, link(href, doc.name), " ", chip(doc.status === "verified" ? "ok" : "warn", doc.status)),
+    h("div", { class: "line" }, link(href, doc.name)),
     h("div", { class: "line" }, h("span", { class: "label" }, "per kWh"), range ?? "–",
       doc.total.dynamic.length ? h("span", { class: "label" }, ` plus day prices of ${doc.total.dynamic.join(", ")}`) : null),
     h("div", { class: "line" }, h("span", { class: "label" }, "per month"), fixed !== undefined ? `CHF ${fixed.toFixed(2)}` : "–"),
@@ -174,10 +174,11 @@ async function productCell(slug, index) {
         return m !== undefined ? `${o.tariffName} (CHF ${m.toFixed(2)})` : o.tariffName;
       });
       return h("div", { class: "line" },
-        chip(c.basis === "suggested" ? "warn" : "ok", `${slot}: ${c.basis}`, c.basis === "suggested" ? "Not checked yet" : "Given or checked"),
-        c.tariff ? c.tariff.tariffName : h("span", { class: "label" }, "no tariff"),
+        chip(["suggested", "choice"].includes(c.basis) ? "warn" : "ok", `${slot}: ${c.basis}`,
+          { suggested: "Not checked yet", choice: "Several tariffs fit, the customer chooses one" }[c.basis] ?? "Given or checked"),
+        c.tariff ? c.tariff.tariffName : h("span", { class: "label" }, "not in the total"),
         month !== undefined ? h("span", { class: "label" }, ` · CHF ${month.toFixed(2)} per month`) : null,
-        options.length ? h("span", { class: "where" }, `instead: ${options.join(", ")}`) : null);
+        options.length ? h("span", { class: "where" }, `${c.tariff ? "instead" : "one of"}: ${options.join(", ")}`) : null);
     }),
     doc.missing.length ? h("div", { class: "line" }, chip("warn", `without ${doc.missing.join(", ")}`)) : null);
 }

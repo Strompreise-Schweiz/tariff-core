@@ -20,10 +20,10 @@ export function candidates(tariffs: Tariff[], slot: TariffType, level: number | 
 }
 
 /** Where a choice comes from, if the curation does not say. */
-function derivedBasis(slot: ProductSlot, tariff: Tariff | undefined, tariffs: Tariff[], level: number | undefined, checked: boolean): Basis {
+function derivedBasis(slot: ProductSlot, tariff: Tariff | undefined, tariffs: Tariff[], level: number | undefined, hasSource: boolean): Basis {
   if (tariff && STANDARD_TYPES.includes(slot) && tariff.standardBasegroup === true) return "standardBasegroup";
   if (tariff && candidates(tariffs, slot, level).length === 1) return "only";
-  return checked ? "curated" : "suggested";
+  return hasSource ? "curated" : "suggested";
 }
 
 /**
@@ -33,9 +33,9 @@ function derivedBasis(slot: ProductSlot, tariff: Tariff | undefined, tariffs: Ta
 export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): { products: Product[]; issues: Issue[] } {
   const byId = new Map(tariffs.map((t) => [t.id, t]));
   const issues: Issue[] = [];
-  const products = curated.map((product): Product => {
+  // status was part of a product until 8.0.0 and is ignored.
+  const products = curated.map(({ status: _status, ...product }): Product => {
     const error = (code: string, message: string) => issues.push({ severity: "error", code, tariff: product.id, message });
-    const checked = product.status === "verified";
     const gridId = typeof product.components.grid === "string" ? product.components.grid : product.components.grid?.tariff;
     const level = gridId ? byId.get(gridId)?.customerVoltageLevel : undefined;
     const components: Product["components"] = {};
@@ -46,7 +46,7 @@ export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): {
       }
       const given = typeof value === "string" ? { tariff: value } : { ...value! };
       const tariff = given.tariff ? byId.get(given.tariff) : undefined;
-      const basis = given.basis ?? derivedBasis(slot, tariff, tariffs, level, checked);
+      const basis = given.basis ?? derivedBasis(slot, tariff, tariffs, level, Boolean(given.sourceUrl ?? product.sourceUrl));
       if (basis === "standardBasegroup" && tariff?.standardBasegroup !== true) {
         error("basis_not_standard", `${slot}: ${given.tariff} has no standardBasegroup`);
       }
@@ -56,14 +56,16 @@ export function resolveProducts(curated: CuratedProduct[], tariffs: Tariff[]): {
       if (basis === "curated" && !given.sourceUrl && !product.sourceUrl) {
         error("curated_without_source", `${slot}: a curated choice needs sourceUrl, on the component or the product`);
       }
-      if (!given.tariff) error("component_without_tariff", `${slot} needs a tariff`);
+      if (basis === "choice" ? given.tariff || !given.options?.length : false) {
+        error("choice_without_options", `${slot}: basis choice needs options and no tariff`);
+      }
+      if (!given.tariff && basis !== "choice") error("component_without_tariff", `${slot} needs a tariff`);
       const component: ProductComponent = { ...given, basis };
       components[slot] = component;
     }
     const fees = regionalFees(product.regionalFees, tariffs, level);
     fees.unknown.forEach((message) => error("regional_fees_unknown", message));
-    const status = Object.values(components).some((c) => c.basis === "suggested") ? "suggested" : "verified";
-    return { ...product, status, components, regionalFees: fees.selected };
+    return { ...product, components, regionalFees: fees.selected };
   });
   return { products, issues };
 }
