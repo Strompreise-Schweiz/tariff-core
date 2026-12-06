@@ -8,6 +8,8 @@ import { applyCuration, assignIds } from "./core/curation.ts";
 import { excludeBrokenTariffs } from "./core/exclusion.ts";
 import { compareText, deepEqual, toJson } from "./core/json.ts";
 import { checkDay, correctDay, toQuarterHours } from "./core/price-day.ts";
+import { withOwner } from "./core/issues.ts";
+import { withStandardProduct } from "./core/products.ts";
 import { productYear, type ProductYear } from "./core/product-year.ts";
 import { resolveProducts } from "./core/product-spec.ts";
 import { applyWaivers, documentIssues } from "./core/rules.ts";
@@ -50,7 +52,7 @@ Exits with 1 if a year has errors.
 
 // The files of this project follow this version of the VSE definition. Sources may follow any.
 const WRITTEN_VSE_VERSION = "1.0.1";
-const SCHEMA_VERSION = "4.0";
+const SCHEMA_VERSION = "5.0";
 const GENERATOR = { name: "tariff-core", version: engine.version, url: "https://github.com/Strompreise-Schweiz/tariff-core" };
 type RepairedTariff = RepairedDocument["tariffs"][number];
 
@@ -197,17 +199,24 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
       tariffs,
       products: resolved.products,
     });
-    const checkYear = (doc: TariffDocument) =>
-      applyWaivers([...curated.issues, ...unknown, ...linkIssues, ...resolved.issues, ...documentIssues(doc, year, org.vse_id)], curation.acceptIssues);
+    // A standard tariff that is left out because of an error is marked by the utility: do not say it is not.
+    const marked = new Set(tariffs.filter((t) => t.standardBasegroup === true).map((t) => t.tariffType as string));
+    const checkYear = (doc: TariffDocument) => {
+      const found = documentIssues(withStandardProduct(doc), year, org.vse_id)
+        .filter((i) => i.code !== "no_standard_tariff" || !marked.has(String(i.params?.type)));
+      return applyWaivers([...curated.issues, ...unknown, ...linkIssues, ...resolved.issues, ...found], curation.acceptIssues);
+    };
     // A tariff with an error of its own is left out and listed, so it does not block the rest of the year.
-    const { document, excluded, issues } = excludeBrokenTariffs(built, checkYear);
+    const { document: remaining, excluded, issues } = excludeBrokenTariffs(built, checkYear);
+    // After the exclusion, so a broken tariff costs the standard product and not the year.
+    const document = withStandardProduct(remaining);
     const yearErrors = report(issues, `${org.slug} ${year}`);
     for (const tariff of excluded) annotate("warning", `${org.slug} ${year}: left out ${tariff.id}: ${tariff.problems.join("; ")}`);
     const output = path.join(tariffsDir, `${year}.json`);
     if (!yearErrors && !deepEqual(readJsonIfExists(output), document)) writeJson(output, document);
     errors += yearErrors;
     checks.tariffs.push({
-      year, published: yearErrors === 0, online: exists(output), repairs: collected.repairs, issues, excluded,
+      year, published: yearErrors === 0, online: exists(output), repairs: collected.repairs, issues: withOwner(issues, document.tariffs), excluded,
       ...(exists(output) ? { vse: checkBytes(readFileSync(output)) } : {}),
     });
     console.log(`[${org.slug}] tariffs ${year}: ${yearErrors ? `not published, ${yearErrors} errors` : `${document.tariffs.length} tariffs, ${document.products.length} products`}`);
@@ -386,7 +395,7 @@ function buildProducts(root: string, org: SourceConfig, years: Map<number, Tarif
       entry.dynamic ||= dynamic.length > 0;
       listed.set(product.id, entry);
       checks.products.push({
-        id: product.id, year, default: product.default === true, status: product.status, missing,
+        id: product.id, year, default: product.default === true, missing,
         dynamic: total.dynamic, days: written, incomplete, notes: [...notes].sort(compareText),
       });
       console.log(`[${org.slug}] product ${product.id} ${year}${product.default ? " (default)" : ""}${dynamic.length ? `: ${written} days` : ""}`);
@@ -406,7 +415,6 @@ function productDocument(document: TariffDocument, product: Product, year: numbe
     id: product.id,
     name: product.name,
     year,
-    status: product.status,
     default: product.default === true,
     selection: product.selection,
     note: product.note,
@@ -433,7 +441,6 @@ function productDayMeta(product: Product, year: number, day: string, complete: b
   return {
     product: product.id,
     name: product.name,
-    status: product.status,
     default: product.default === true,
     date: day,
     complete,

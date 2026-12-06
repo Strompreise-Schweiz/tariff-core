@@ -1,12 +1,47 @@
 /**
- * Proposes which tariffs form a product, because the VSE format has no link between electricity,
+ * The standard product, made from what the utility marks with standardBasegroup, and proposals for
+ * other products. suggestProducts proposes which tariffs form a product, because the VSE format has no link between electricity,
  * grid and metering. A person checks each proposal against the price sheet. Regional fees are not
  * proposed: a product lists every regional fee tariff of its voltage level, as published.
  * No Node APIs.
  */
-import { candidates, fitsLevel } from "./product-spec.ts";
+import { candidates, fitsLevel, resolveProducts } from "./product-spec.ts";
 import { slugify } from "./json.ts";
 import type { CuratedProduct, Tariff, TariffDocument } from "./types.ts";
+
+/** The one electricity and the one grid tariff the utility marks as standard, if they fit together. */
+function standardPair(tariffs: Tariff[]): { electricity: Tariff; grid: Tariff } | undefined {
+  const marked = (type: string) => tariffs.filter((t) => t.tariffType === type && t.standardBasegroup === true);
+  const [electricity, ...moreElectricity] = marked("electricity");
+  const [grid, ...moreGrid] = marked("grid");
+  if (!electricity || !grid || moreElectricity.length || moreGrid.length) return undefined;
+  return fitsLevel(electricity, grid.customerVoltageLevel) ? { electricity, grid } : undefined;
+}
+
+/**
+ * Adds the standard product of a household if the curation has none: the electricity and grid tariff
+ * the utility marks with standardBasegroup. VSE does not say which metering tariff belongs to them, so
+ * the only one that fits is in the total, and of several the customer chooses. Nothing is guessed:
+ * without an unambiguous pair there is no standard product.
+ */
+export function withStandardProduct(document: TariffDocument): TariffDocument {
+  const pair = standardPair(document.tariffs);
+  if (!pair || document.products.some((p) => p.default || p.id === "standard")) return document;
+  const { electricity, grid } = pair;
+  const metering = candidates(document.tariffs, "metering", grid.customerVoltageLevel);
+  const { products } = resolveProducts([{
+    id: "standard",
+    name: `${electricity.tariffName} + ${grid.tariffName}`,
+    default: true,
+    components: {
+      electricity: electricity.id,
+      grid: grid.id,
+      ...(metering.length === 1 ? { metering: metering[0].id } : {}),
+      ...(metering.length > 1 ? { metering: { basis: "choice" as const, options: metering.map((t) => t.id) } } : {}),
+    },
+  }], document.tariffs);
+  return { ...document, products: [...products, ...document.products] };
+}
 
 type Component = CuratedProduct["components"]["metering"];
 
@@ -17,7 +52,7 @@ function withOptions(found: Tariff[]): Component {
 }
 
 /**
- * Candidates with status "suggested", matched on voltage level, customer group and dynamic or not.
+ * Candidates, matched on voltage level, customer group and dynamic or not.
  * Metering: the first tariff that fits, the others as options. The combination of the electricity and grid tariff the utility marks with
  * standardBasegroup (VSE 1.0.1) is proposed as the default product, with the id "standard".
  */
@@ -45,7 +80,6 @@ function suggestPairs(tariffs: Tariff[]): CuratedProduct[] {
       return {
         id: slugify(`${electricity.tariffName} ${grid.tariffName}`, 80) + (level ? `-ne${level}` : ""),
         name: `${electricity.tariffName} + ${grid.tariffName}`,
-        status: "suggested",
         components,
       };
     });

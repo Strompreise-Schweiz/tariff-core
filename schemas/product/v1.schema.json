@@ -8,7 +8,6 @@
     "id",
     "name",
     "year",
-    "status",
     "default",
     "dsoName",
     "dsoNumber",
@@ -33,13 +32,6 @@
     },
     "year": {
       "type": "integer"
-    },
-    "status": {
-      "enum": [
-        "suggested",
-        "verified"
-      ],
-      "description": "verified: a person checked it against the utility's price sheet."
     },
     "default": {
       "type": "boolean",
@@ -329,7 +321,8 @@
             "standardBasegroup",
             "only",
             "curated",
-            "suggested"
+            "suggested",
+            "choice"
           ]
         },
         "sourceUrl": {
@@ -399,6 +392,10 @@
         "optional": {
           "const": true,
           "description": "Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it, so a website does not preselect it."
+        },
+        "implausible": {
+          "const": true,
+          "description": "Too high to be a price per kWh (above 0.10 CHF/kWh), such as a yearly amount in the wrong field: do not add it to a total."
         }
       }
     }

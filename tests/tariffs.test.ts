@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { applyCuration, assignIds } from "../engine/core/curation.ts";
 import { repairTariffFile } from "../engine/core/tariff-file.ts";
-import { suggestProducts as suggest } from "../engine/core/products.ts";
+import { suggestProducts as suggest, withStandardProduct } from "../engine/core/products.ts";
 import { coverageProblems, documentIssues } from "../engine/core/rules.ts";
 import { resolveProducts } from "../engine/core/product-spec.ts";
 import type { CuratedProduct, Issue, TariffDocument, TimePrice } from "../engine/core/types.ts";
@@ -227,13 +227,13 @@ test("suggestions pair static and dynamic correctly", () => {
 test("product rules", () => {
   const [document] = build(ekzLike());
   const ids = Object.fromEntries(document.tariffs.filter((t: Obj) => t.customerVoltageLevel === 7).map((t: Obj) => [t.tariffName, t.id]));
-  const resolved = resolveProducts([{ id: "p", name: "P", status: "verified", components: { electricity: ids["Netz 400ST"], grid: "missing" } }], document.tariffs);
+  const resolved = resolveProducts([{ id: "p", name: "P", components: { electricity: { tariff: ids["Netz 400ST"], basis: "curated" }, grid: "missing" } }], document.tariffs);
   document.products = resolved.products;
   const found = codes(errors([...resolved.issues, ...documentIssues(document as TariffDocument, 2026)]));
   for (const code of ["product_wrong_slot", "product_unknown_tariff", "curated_without_source"]) assert.ok(found.has(code), code);
 });
 
-test("each component says where its choice comes from, and the product is verified only without suggestions", () => {
+test("each component says where its choice comes from", () => {
   const raw = ekzLike();
   for (const tariff of raw.tariffs) tariff.standardBasegroup = ["Energie Erneuerbar", "Netz 400ST"].includes(tariff.tariffName);
   const [document] = build(raw);
@@ -246,14 +246,46 @@ test("each component says where its choice comes from, and the product is verifi
   assert.deepEqual(Object.fromEntries(Object.entries(products[0].components).map(([slot, c]) => [slot, c.basis])),
     { electricity: "standardBasegroup", grid: "standardBasegroup", metering: "only" });
   assert.deepEqual(products[0].regionalFees, { tariffs: [ids["Abgaben"]] });
-  assert.equal(products[0].status, "verified");
   // With a second metering tariff at the same level, the choice is no longer given: it is a suggestion.
   const second = { ...structuredClone(document.tariffs.find((t: Obj) => t.id === ids["Messung"])), id: "metering-wandler-ne7", tariffName: "Wandler" };
   const open = resolveProducts([curated], [...document.tariffs, second]);
   assert.equal(open.products[0].components.metering!.basis, "suggested");
-  assert.equal(open.products[0].status, "suggested");
+  // A person who checked it names the source.
+  const sourced = resolveProducts([{ ...curated, sourceUrl: "https://example.ch/preise.pdf" }], [...document.tariffs, second]);
+  assert.equal(sourced.products[0].components.metering!.basis, "curated");
   const wrong = resolveProducts([{ ...curated, components: { ...curated.components, grid: { tariff: ids["Netz 400F"], basis: "standardBasegroup" as const } } }], document.tariffs);
   assert.deepEqual(wrong.issues.map((i) => i.code), ["basis_not_standard"]);
+});
+
+/** ekzLike with the given tariffs marked as standard. */
+function marked(...names: string[]): Obj {
+  const raw = ekzLike();
+  for (const tariff of raw.tariffs) tariff.standardBasegroup = names.includes(tariff.tariffName);
+  return raw;
+}
+
+test("the standard product is made from what the utility marks, and only from an unambiguous pair", () => {
+  const products = (raw: Obj) => withStandardProduct(build(raw)[0] as TariffDocument).products;
+  const raw = marked("Energie Erneuerbar", "Netz 400ST");
+  const [product, ...more] = products(raw);
+  assert.deepEqual([product.id, product.name, product.default, more.length], ["standard", "Energie Erneuerbar + Netz 400ST", true, 0]);
+  assert.deepEqual(Object.values(product.components).map((c) => c.basis), ["standardBasegroup", "standardBasegroup", "only"]);
+  // Several metering tariffs: none is guessed, the customer chooses.
+  raw.tariffs.push({ ...structuredClone(raw.tariffs[5]), tariffName: "Messung Wandler" });
+  assert.deepEqual(products(raw)[0].components.metering, { basis: "choice", options: ["metering-messung-ne7", "metering-messung-wandler-ne7"] });
+  assert.deepEqual(products(marked("Energie Erneuerbar")), []);
+  assert.deepEqual(products(marked("Energie Erneuerbar", "Netz 400ST", "Netz 400F")), []);
+  const otherLevel = marked("Energie Erneuerbar", "Netz 400ST");
+  otherLevel.tariffs[0].customerVoltageLevel = 5;
+  assert.deepEqual(products(otherLevel), []);
+  assert.ok(codes(build(otherLevel)[1]).has("standard_tariffs_do_not_fit"));
+});
+
+test("a curated default product replaces the automatic one", () => {
+  const [document] = build(marked("Energie Erneuerbar", "Netz 400ST"));
+  const { products } = resolveProducts([{ id: "eigenes", name: "Eigenes", default: true,
+    components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400f-ne7" } }], document.tariffs);
+  assert.deepEqual(withStandardProduct({ ...document, products } as TariffDocument).products.map((p) => p.id), ["eigenes"]);
 });
 
 function repo(source: Obj | string): string {
@@ -377,7 +409,34 @@ test("a tariff with an error of its own is left out and the year is published", 
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
   assert.deepEqual(year.excluded.map((t: Obj) => [t.id, t.tariffName]), [["regional-fees-abgaben-ne7", "Abgaben"]]);
   assert.equal(year.excluded[0].problems[0], 'prices/municipalityTaxes/0/municipalityNumber: must be integer, is "#N/A"');
+  assert.deepEqual(year.excluded[0].issues[0], { code: "schema", path: "prices/municipalityTaxes/0/municipalityNumber", value: '"#N/A"' });
   assert.equal(year.published, true);
+});
+
+test("a broken standard tariff costs the standard product, not the year", () => {
+  const raw = marked("Energie Erneuerbar", "Netz 400ST");
+  raw.tariffs[0].prices.energy[0].price = 13; // Rappen instead of francs
+  const root = repo(raw);
+  assert.equal(buildUtility(root), 0);
+  assert.deepEqual(readJsonFile(path.join(root, "data/tariffs/2026.json")).products, []);
+  const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
+  assert.deepEqual(year.excluded[0].issues, [{ code: "implausible_energy_price", params: { price: 13 } }]);
+  // The utility does mark an electricity tariff.
+  assert.ok(!year.issues.some((i: Obj) => i.code === "no_standard_tariff"));
+});
+
+test("checks.json says who has to act on an issue, with the values to translate it", () => {
+  const raw = marked("Netz 400ST");
+  raw.tariffs[6].prices.municipalityTaxes[0].municipalityEnergy[0].price = 1;
+  raw.tariffs[3].tariffForm = "multilevel";
+  const root = repo(raw);
+  assert.equal(buildUtility(root), 0);
+  const { issues } = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
+  const found = (code: string) => issues.filter((i: Obj) => i.code === code).map((i: Obj) => [i.owner, i.tariffName, i.params]);
+  assert.deepEqual(found("no_standard_tariff"), [["utility", undefined, { type: "electricity" }]]);
+  assert.deepEqual(found("implausible_regional_fee"), [["utility", "Abgaben", { place: "Menzingen (12389)", price: 1 }]]);
+  assert.deepEqual(found("multilevel_with_single_price"), [["none", "Netz 400F", undefined]]);
+  assert.ok(found("dynamic_without_prices").every(([owner]: string[]) => owner === "project"));
 });
 
 test("a left-out fee tariff is removed from the regional fees of a product", () => {
@@ -385,7 +444,7 @@ test("a left-out fee tariff is removed from the regional fees of a product", () 
   raw.tariffs[6].prices.municipalityTaxes[0].municipalityNumber = "#N/A";
   const root = repo(raw);
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
-    id: "p", name: "P", status: "suggested",
+    id: "p", name: "P",
     components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" },
     regionalFees: { optional: ["regional-fees-abgaben-ne7"] },
   }] });

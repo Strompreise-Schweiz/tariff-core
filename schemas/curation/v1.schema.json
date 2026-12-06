@@ -218,7 +218,7 @@
         "name",
         "components"
       ],
-      "description": "A product. A component is a tariff id, or an object as in the yearly file whose basis is derived when absent: standardBasegroup, only, or suggested. status verified: a person checked every other component, which then becomes curated and needs sourceUrl.",
+      "description": "A product. A component is a tariff id, or an object as in the yearly file whose basis is derived when absent: standardBasegroup, only, curated if it or the product has a sourceUrl, else suggested. The standard product needs no entry if the utility marks one electricity and one grid tariff with standardBasegroup.",
       "properties": {
         "id": {
           "type": "string",
@@ -227,12 +227,6 @@
         "name": {
           "type": "string",
           "minLength": 1
-        },
-        "status": {
-          "enum": [
-            "suggested",
-            "verified"
-          ]
         },
         "default": {
           "type": "boolean",
@@ -323,7 +317,8 @@
             "standardBasegroup",
             "only",
             "curated",
-            "suggested"
+            "suggested",
+            "choice"
           ]
         },
         "sourceUrl": {

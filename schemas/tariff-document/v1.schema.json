@@ -429,7 +429,6 @@
       "required": [
         "id",
         "name",
-        "status",
         "components",
         "regionalFees"
       ],
@@ -441,13 +440,6 @@
         "name": {
           "type": "string",
           "minLength": 1
-        },
-        "status": {
-          "enum": [
-            "suggested",
-            "verified"
-          ],
-          "description": "verified when no component is suggested: each comes from standardBasegroup, is the only tariff of its type, or was checked by a person against sourceUrl."
         },
         "default": {
           "type": "boolean",
@@ -540,16 +532,17 @@
       "properties": {
         "tariff": {
           "type": "string",
-          "description": "Id of the tariff in the total."
+          "description": "Id of the tariff in the total. Absent for basis choice."
         },
         "basis": {
           "enum": [
             "standardBasegroup",
             "only",
             "curated",
-            "suggested"
+            "suggested",
+            "choice"
           ],
-          "description": "standardBasegroup: the utility marks the tariff as standard (VSE 1.0.1). only: the yearly file has one tariff of this type for the voltage level. curated: a person chose it, see sourceUrl. suggested: not checked."
+          "description": "standardBasegroup: the utility marks the tariff as standard (VSE 1.0.1). only: the yearly file has one tariff of this type for the voltage level. curated: a person chose it, see sourceUrl. suggested: not checked. choice: several tariffs fit and nothing tells which applies, so none is in the total and the customer chooses one of the options."
         },
         "sourceUrl": {
           "type": "string",

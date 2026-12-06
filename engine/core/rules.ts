@@ -5,7 +5,7 @@
  * No Node APIs: this module also runs in the browser, for example to check a file before upload.
  */
 import { checkDay } from "./price-day.ts";
-import { productTariffIds } from "./product-spec.ts";
+import { fitsLevel, productTariffIds } from "./product-spec.ts";
 import { regionalFeeIssues } from "./regional-fees.ts";
 import { schemaIssues } from "./schemas.ts";
 import type { Issue, Month, PriceDay, Severity, SourceConfig, Tariff, TariffDocument, TimePrice, Waiver, Weekday } from "./types.ts";
@@ -25,8 +25,8 @@ const ALLOWED_UNITS: Record<string, string[]> = {
 };
 const MINUTES_PER_DAY = 1440;
 
-function issue(severity: Severity, code: string, message: string, tariff?: string): Issue {
-  return tariff === undefined ? { severity, code, message } : { severity, code, tariff, message };
+function issue(severity: Severity, code: string, message: string, tariff?: string, params?: Issue["params"]): Issue {
+  return { severity, code, ...(tariff === undefined ? {} : { tariff }), ...(params ? { params } : {}), message };
 }
 
 /** 00:00 to 00:00, or 00:00 to 23:59 since VSE 1.0.1 names 23:59 as the end of the day. */
@@ -76,7 +76,7 @@ export function coverageProblems(entries: TimePrice[]): { gaps: string[]; overla
 
 export function tariffIssues(tariff: Tariff, year: number): Issue[] {
   const issues: Issue[] = [];
-  const add = (severity: Severity, code: string, message: string) => issues.push(issue(severity, code, message, tariff.id));
+  const add = (severity: Severity, code: string, message: string, params?: Issue["params"]) => issues.push(issue(severity, code, message, tariff.id, params));
   if (tariff.customerVoltageLevel === undefined && tariff.tariffType === "grid") {
     // VSE 1.0.1 requires it for grid tariffs only. Guessing a level would be inventing data:
     // set it in curation/<year>.json from the price sheet.
@@ -90,19 +90,19 @@ export function tariffIssues(tariff: Tariff, year: number): Issue[] {
   for (const [field, allowed] of Object.entries(ALLOWED_UNITS)) {
     const value = prices[field] as TimePrice | TimePrice[] | undefined;
     for (const entry of Array.isArray(value) ? value : value ? [value] : []) {
-      if (!allowed.includes(entry.priceUnit)) add("warning", "unexpected_unit", `${field} uses ${entry.priceUnit}`);
+      if (!allowed.includes(entry.priceUnit)) add("warning", "unexpected_unit", `${field} uses ${entry.priceUnit}`, { field, unit: entry.priceUnit });
       if (field === "energy" && entry.price > MAX_PLAUSIBLE_CHF_KWH) {
-        add("error", "implausible_energy_price", `${entry.price} CHF/kWh: was it entered in Rappen?`);
+        add("error", "implausible_energy_price", `${entry.price} CHF/kWh: was it entered in Rappen?`, { price: entry.price });
       }
     }
   }
   if (form === "constant") {
     for (const field of TIME_FIELDS) {
       const values = prices[field] ?? [];
-      if (values.length > 1) add("error", "constant_with_several_prices", `${field} has ${values.length} entries`);
+      if (values.length > 1) add("error", "constant_with_several_prices", `${field} has ${values.length} entries`, { field, count: values.length });
       for (const value of values) {
         if (value.months?.length || value.weekdays?.length || !isWholeDay(value.from, value.to)) {
-          add("error", "constant_with_time_window", `${field} applies only part of the time`);
+          add("error", "constant_with_time_window", `${field} applies only part of the time`, { field });
         }
       }
     }
@@ -119,9 +119,9 @@ export function tariffIssues(tariff: Tariff, year: number): Issue[] {
     if (overlaps.length) add("error", "energy_time_overlap", `several prices for parts of ${overlaps.length} month/weekday pairs, e.g. ${overlaps[0]}`);
   }
   const { startDate: start, endDate: end } = tariff;
-  if (start > end) add("error", "start_after_end", `${start} is after ${end}`);
-  if (!start.startsWith(String(year))) add("error", "wrong_year", `starts ${start}, document is ${year}`);
-  if (Number(end.slice(0, 4)) > year + 1) add("error", "implausible_end_date", `ends ${end}: tariffs are set per year`);
+  if (start > end) add("error", "start_after_end", `${start} is after ${end}`, { start, end });
+  if (!start.startsWith(String(year))) add("error", "wrong_year", `starts ${start}, document is ${year}`, { start, year });
+  if (Number(end.slice(0, 4)) > year + 1) add("error", "implausible_end_date", `ends ${end}: tariffs are set per year`, { end });
   return issues;
 }
 
@@ -140,11 +140,21 @@ export function documentIssues(document: TariffDocument, year: number, vseId?: s
     if (members.length > 1) issues.push(issue("warning", "indistinguishable_tariffs", `${members.length} tariffs share ${key}`));
   }
   if (byId.size !== document.tariffs.length) issues.push(issue("error", "duplicate_tariff_id", "tariff ids are not unique"));
-  for (const type of ["electricity", "grid"]) {
-    const standard = document.tariffs.filter((t) => t.tariffType === type && t.standardBasegroup === true);
+  const [electricity, grid] = ["electricity", "grid"].map((type) => {
+    const ofType = document.tariffs.filter((t) => t.tariffType === type);
+    const standard = ofType.filter((t) => t.standardBasegroup === true);
     if (standard.length > 1) {
-      issues.push(issue("warning", "several_standard_tariffs", `${standard.length} ${type} tariffs have standardBasegroup, VSE 1.0.1 allows one`));
+      issues.push(issue("warning", "several_standard_tariffs", `${standard.length} ${type} tariffs have standardBasegroup, VSE 1.0.1 allows one`,
+        undefined, { type, count: standard.length }));
+    } else if (ofType.length && !standard.length) {
+      issues.push(issue("warning", "no_standard_tariff", `no ${type} tariff has standardBasegroup: which one does a household get without choosing?`,
+        undefined, { type }));
     }
+    return standard.length === 1 ? standard[0] : undefined;
+  });
+  if (electricity && grid && !fitsLevel(electricity, grid.customerVoltageLevel)) {
+    issues.push(issue("warning", "standard_tariffs_do_not_fit", `the standard electricity tariff is for level ${electricity.customerVoltageLevel}, the grid tariff for ${grid.customerVoltageLevel}`,
+      undefined, { electricity: electricity.customerVoltageLevel!, grid: grid.customerVoltageLevel! }));
   }
   const defaults = document.products.filter((product) => product.default === true);
   if (defaults.length > 1) {

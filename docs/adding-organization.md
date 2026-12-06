@@ -28,17 +28,17 @@
    - The tariff really is that way: add it to `acceptIssues` with a reason.
 
    After a change to `curation/`, `build.ts` alone is enough.
-6. Propose products, check them against the price sheet, and add them to `curation/<year>.json`:
+6. The standard product needs no work: `build.ts` makes it if the utility marks one electricity and one
+   grid tariff with `standardBasegroup`. If not, `checks.json` has an issue for the utility. For other
+   products, take the proposals, check them against the price sheet, and add them to
+   `curation/<year>.json` with `sourceUrl`:
 
    ```bash
    node ../tariff-core/engine/suggest-products.ts 2026
    ```
 
-   In the hub, run `suggest-products.ts` from `utilities/<slug>/`. Mark the standard product of a
-   household with `"default": true`, one per year: what a household in the basic supply gets without
-   choosing anything. `suggest-products.ts` proposes it as `standard` if the utility marks one
-   electricity and one grid tariff with `standardBasegroup`. Each product gets
-   `data/products/<id>/<year>.json` with every component and the total.
+   In the hub, run it from `utilities/<slug>/`. Each product gets `data/products/<id>/<year>.json` with
+   every component and the total.
 7. For dynamic tariffs, the URL is in `prices.dynamic.url` of the yearly file. Add an entry per tariff
    under `prices` in `config/source.json`, with exactly that `url`: that is how the tariff finds its day
    prices. Then start "Update prices" by hand under Actions. The days are published under the tariff in

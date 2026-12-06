@@ -117,9 +117,14 @@ changes. Every entry needs a `reason`:
 A rule that no longer matches anything is an error, so outdated corrections become visible.
 
 A component of a product is a tariff id, or an object. Without `basis`, it is derived:
-`standardBasegroup` if the utility marks the tariff, `only` if it is the only one, else `suggested`.
-`"status": "verified"` on the product means a person checked all other components: they become
-`curated` and need `sourceUrl`.
+`standardBasegroup` if the utility marks the tariff, `only` if it is the only one, `curated` if the
+component or the product has a `sourceUrl`, else `suggested`.
+
+The standard product needs no entry. If no product of the curation is `default`, `build.ts` makes the
+product `standard` from the one electricity and the one grid tariff the utility marks with
+`standardBasegroup`. The only metering tariff that fits is in the total; of several the customer
+chooses (basis `choice`). If the utility marks none or several, there is no standard product, and
+`checks.json` says so.
 
 Regional fees are not a component: they depend on where the customer lives, so they are listed by
 canton and municipality next to the total. A product always lists every `regional_fees` tariff of
@@ -183,7 +188,6 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
     "selection": {                  // optional: the customer must belong to this group
       "kind": "grid-cluster", "value": "1", "howToFind": "Shown in myEKZ"
     },
-    "status": "suggested",          // verified when no component is suggested
     "components": {                 // each with where its choice comes from, see below
       "electricity": { "tariff": "electricity-...", "basis": "standardBasegroup" },
       "grid": { "tariff": "grid-...", "basis": "only" },
@@ -192,9 +196,9 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
     "regionalFees": { "tariffs": ["regional-fees-..."], "optional": ["regional-fees-..."] }  // ids, not in the total
   }],
   "_meta": {                        // ADDED: how the file was built
-    "schemaVersion": "4.0",         // format of this project
+    "schemaVersion": "5.0",         // format of this project
     "vseVersion": "1.0.1",          // VSE definition the file follows
-    "generator": { "name": "tariff-core", "version": "7.0.0", "url": "..." },
+    "generator": { "name": "tariff-core", "version": "8.0.0", "url": "..." },
     "year": 2026,
     "pricesExcludeVat": true,
     "source": [{ "name": "ekz-all", "url": "...", "sha256": "..." }],
@@ -222,7 +226,6 @@ read it.
   "id": "standard",
   "name": "EKZ Energie Erneuerbar + EKZ Netz 400ST",
   "year": 2026,
-  "status": "suggested",            // suggested | verified
   "default": true,                  // the standard product of a household
   "note": "...",
   "total": {
@@ -281,9 +284,9 @@ read it.
   | `standardBasegroup` | the utility marks the tariff as standard (VSE 1.0.1, electricity and grid only) |
   | `only` | the yearly file has one tariff of this type for the voltage level of the grid tariff |
   | `curated` | a person chose it and checked it, `sourceUrl` on the component or the product |
-  | `suggested` | proposed, not checked |
+  | `suggested` | proposed by a person, not checked |
+  | `choice` | several tariffs fit and nothing tells which applies: no `tariff`, not in the total, the customer adds one of `options` |
 
-  `status` is `verified` when no component is `suggested`.
 - `options` are the other tariffs of a component a customer may have, such as transformer metering,
   each alone with its prices. The total uses `tariff`.
 - `total` holds `electricity`, `grid` and `metering`, not only energy and grid: metering is charged to
@@ -311,11 +314,13 @@ read it.
   | Adorf | Konzessionsabgabe | it |
   | Bdorf | Konzessionsabgabe and Energieabgabe | both, they have different names |
   | Cdorf | Konzessionsabgabe, and Konzessionsabgabe für Zweitzähler (`optional`) | one of them |
-  | Edorf | Konzessionsabgabe, and Zweitzählerabgabe (`optional`) | the first, the second only with a second meter |
+  | Edorf | Konzessionsabgabe, and Zweitzählerabgabe (`optional`) | one of them: the second for a second meter |
   | Ddorf (ZG) | Konzessionsabgabe, no cantonal fee for ZG | it |
 - `capped` marks an entry whose comment states a cap, such as "Deckelung in CHF/a // Plafond en
   CHF/an: 300". VSE cannot express a cap, so the price per kWh applies only up to it. `_meta.notes`
-  counts these entries, and names every entry above 0.10 CHF/kWh as implausible.
+  counts these entries.
+- `implausible` marks an entry above 0.10 CHF/kWh, such as 1 CHF/kWh in Adelboden, probably a yearly
+  amount in the wrong field. Show it with a warning and do not add it to a total.
 - `number` is the `municipalityNumber` of the source. VSE 1.0.0 asks for the historical number of
   the BFS (5 digits, from the historicized register of municipalities), VSE 1.0.1 for "the number
   according to the BFS" from 1 to 99999. EKZ and BKW use 5-digit numbers, such as 12389 for Menzingen.
@@ -326,8 +331,7 @@ read it.
 - A dynamic component has no price per kWh in `windows`: see `dynamic` and the day files in
   `_meta.days`. Its fixed prices are in `fixed`.
 - A year has at most one product with `"default": true` (`several_default_products` is an error).
-  None is the warning `no_default_product`. `suggest-products.ts` proposes the pair that the utility
-  marks with `standardBasegroup` as the product `standard`.
+  None is the warning `no_default_product`, next to the issue with the reason.
 
 ## Day prices: `data/tariffs/<year>/<tariff>/` and `data/products/<id>/<year>/`
 
@@ -415,7 +419,7 @@ Everything that is wrong, in one place, written by `build.ts` without timestamps
              "days": 7,
              "incomplete": [{ "date": "2026-11-14", "issues": ["96 of 96 intervals have no price per kWh"] }],
              "withoutTariff": [] }],                                  // days of a year without such a tariff
-  "products": [{ "id": "standard", "year": 2026, "default": true, "status": "suggested",
+  "products": [{ "id": "standard", "year": 2026, "default": true,
                  "missing": [], "dynamic": [], "days": 0, "incomplete": [], "notes": [] }]
 }
 ```
@@ -429,11 +433,33 @@ single tariff does not block the year: the tariff is left out and listed under `
 a municipality number `#N/A`. Errors of the document as a whole block it, as does a year in which every
 tariff has an error.
 
-Warnings on regional fees, so a utility sees what to correct in its file:
+Each issue says who has to act, so a website shows a utility only what the utility can fix. `params`
+holds the values of the message: a website translates by `code` and `params`, `message` is English.
+
+```jsonc
+{ "severity": "warning", "code": "implausible_regional_fee", "owner": "utility",
+  "tariff": "regional-fees-...", "tariffName": "Konzessionsabgabe",
+  "params": { "place": "Adelboden (15137)", "price": 1 }, "message": "Adelboden (15137): 1 CHF/kWh, ..." }
+```
+
+| `owner` | Meaning |
+|---|---|
+| `utility` | wrong or missing in the file of the utility |
+| `project` | curation, configuration or files of this project |
+| `none` | nothing to fix, for information |
+
+The owner of each code is in [`engine/core/issues.ts`](engine/core/issues.ts). Every entry of `excluded`
+is for the utility, with the same information in its `issues`.
+
+Warnings on the standard tariff and on regional fees:
 
 | Code | When |
 |---|---|
 | `implausible_regional_fee` | a cantonal or municipal fee above 0.10 CHF/kWh: fees are 0 to about 0.08 CHF/kWh. One per tariff |
+| `no_standard_tariff`, `several_standard_tariffs` | no or more than one electricity or grid tariff has `standardBasegroup` |
+| `standard_tariffs_do_not_fit` | the standard electricity and grid tariff have different voltage levels |
+| `duplicate_regional_fee` | the same fee twice for one location, level and customer group |
+| `ambiguous_regional_fee` | as above, but with different prices: nothing tells which one applies |
 | `capped_regional_fee` | comments that state a cap, which VSE cannot express. Once per year, with examples |
 
 The hub site serves [`/status.html`](site/status.html), which reads the `checks.json` and `latest.json`

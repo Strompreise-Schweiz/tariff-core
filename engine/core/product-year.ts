@@ -193,6 +193,7 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional:
       ...(text ? { comment: text } : {}),
       ...alone([{ ...tariff, prices }], notes),
       ...(statesCap(text) ? { capped: true as const } : {}),
+      ...(feeEntries([{ ...tariff, prices }]).some(isImplausible) ? { implausible: true as const } : {}),
       ...(matchesId(tariff.id, optional) ? { optional: true as const } : {}),
     };
   };
@@ -223,7 +224,7 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional:
         + "mark those a household does not pay with regionalFees.optional");
     }
   };
-  for (const entry of feeEntries(selected).filter(isImplausible)) notes.add(`${implausibleText(entry)}: check the source before adding it`);
+  for (const entry of feeEntries(selected).filter(isImplausible)) notes.add(`${implausibleText(entry)}: do not add it to a total`);
   const result = {
     cantons: [...cantons].map(([canton, entries]): CantonFees => ({ canton, entries: entries.sort(byTariff) }))
       .sort((a, b) => compareText(a.canton, b.canton)),
@@ -258,11 +259,10 @@ export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
   for (const slot of SLOTS) {
     const spec = product.components[slot];
     const tariff = spec?.tariff ? byId.get(spec.tariff) : undefined;
-    if (!spec || !tariff) {
-      missing.push(slot);
-      continue;
-    }
-    inTotal.push(tariff);
+    if (tariff) inTotal.push(tariff);
+    else missing.push(slot);
+    if (!spec || (!tariff && spec.basis !== "choice")) continue;
+    if (!tariff) notes.add(`${slot} is not in the total: several tariffs fit, add the one that applies from components.${slot}.options`);
     const options = (spec.options ?? []).map((id) => byId.get(id)).filter((t): t is Tariff => t !== undefined).map((option) => {
       const { fixed, energy, windows: own } = alone([option], notes);
       return { id: option.id, tariffName: option.tariffName, ...(option.comment ? { comment: option.comment } : {}), fixed, ...(energy ? { energy } : {}), ...(own ? { windows: own } : {}) };

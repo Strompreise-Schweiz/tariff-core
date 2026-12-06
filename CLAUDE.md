@@ -38,6 +38,8 @@ The workspace folder holds all repos side by side:
 - Never edit `data/**` by hand, it is generated (except `data/supplier.json` and the logo in the hub).
   To fix data, change `curation/<year>.json`.
 - Never invent tariff values. Mark what is missing or incomplete.
+- The standard product comes from `standardBasegroup` in the file of the utility. A new issue code
+  needs an owner in `engine/core/issues.ts`: `utility`, `project` or `none`.
 
 ## Domain rules
 

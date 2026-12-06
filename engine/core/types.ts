@@ -72,13 +72,15 @@ export interface Tariff extends Open {
  * - standardBasegroup: the utility marks the tariff as standard (VSE 1.0.1, electricity and grid only)
  * - only: the yearly file has one tariff of this type for the voltage level
  * - curated: a person chose it and checked it against a source (sourceUrl)
- * - suggested: proposed, not checked
+ * - suggested: a person proposed it, not checked
+ * - choice: several tariffs fit and nothing tells which applies. None is in the total, the customer
+ *   chooses one of the options
  */
-export type Basis = "standardBasegroup" | "only" | "curated" | "suggested";
+export type Basis = "standardBasegroup" | "only" | "curated" | "suggested" | "choice";
 
 /** One component of a product, as published in tariffs/<year>.json. */
 export interface ProductComponent {
-  /** The tariff in the total. */
+  /** The tariff in the total. Absent for basis choice. */
   tariff?: string;
   basis: Basis;
   sourceUrl?: string;
@@ -107,8 +109,6 @@ export interface RegionalFeeSelection {
 export interface Product extends Open {
   id: string;
   name: string;
-  /** verified when no component is suggested. */
-  status: "suggested" | "verified";
   /**
    * The standard product of a household in the basic supply: what it gets without choosing
    * anything. At most one per year.
@@ -124,13 +124,11 @@ export interface Product extends Open {
 
 /**
  * A product as written in curation/<year>.json. A component is a tariff id, or an object whose
- * basis is derived when absent. status "verified" means a person checked every component that is
- * not standard or the only one: those become curated.
+ * basis is derived when absent: a choice with sourceUrl, on the component or the product, is curated.
  */
 export interface CuratedProduct extends Open {
   id: string;
   name: string;
-  status?: Product["status"];
   default?: boolean;
   sourceUrl?: string;
   note?: string;
@@ -147,11 +145,21 @@ export interface Repair {
 
 export type Severity = "error" | "warning" | "accepted";
 
+/** Who has to act on an issue, see core/issues.ts. */
+export type IssueOwner = "utility" | "project" | "none";
+
 export interface Issue {
   severity: Severity;
   code: string;
+  /** Only in checks.json. */
+  owner?: IssueOwner;
   tariff?: string;
+  /** Only in checks.json. */
+  tariffName?: string;
   path?: string;
+  /** The values in the message, for a website that translates by code. */
+  params?: Record<string, string | number>;
+  /** In English. */
   message: string;
   acceptReason?: string;
 }
@@ -323,6 +331,8 @@ export interface FeeEntry {
   windows?: ProductWindow[];
   /** The comment states a cap, which VSE cannot express: the price per kWh applies only up to it. */
   capped?: true;
+  /** Too high to be a price per kWh, such as 1 CHF/kWh: do not add it to a total. */
+  implausible?: true;
   /** Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it. */
   optional?: true;
 }
@@ -377,7 +387,6 @@ export interface ProductDocument {
   id: string;
   name: string;
   year: number;
-  status: Product["status"];
   default: boolean;
   selection?: Product["selection"];
   note?: string;
@@ -386,7 +395,7 @@ export interface ProductDocument {
   dsoNumber: number;
   pricesExcludeVat: true;
   total: ProductTotal;
-  /** Slots of electricity, grid and metering without a tariff. */
+  /** Slots of electricity, grid and metering without a tariff in the total. */
   missing: ProductSlot[];
   /** Fees by canton and municipality, not in the total. */
   regionalFees: RegionalFees;
