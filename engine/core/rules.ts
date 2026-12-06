@@ -82,6 +82,9 @@ export function tariffIssues(tariff: Tariff, year: number): Issue[] {
     // set it in curation/<year>.json from the price sheet.
     add("error", "missing_voltage_level", "a grid tariff needs customerVoltageLevel");
   }
+  if (tariff.standardBasegroup === true && tariff.tariffType !== "electricity" && tariff.tariffType !== "grid") {
+    add("warning", "standard_not_applicable", `a ${tariff.tariffType} tariff has standardBasegroup, VSE 1.0.1 has it for electricity and grid only`);
+  }
   const { prices, tariffForm: form } = tariff;
   const energy = prices.energy ?? [];
   for (const [field, allowed] of Object.entries(ALLOWED_UNITS)) {

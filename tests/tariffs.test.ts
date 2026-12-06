@@ -340,6 +340,17 @@ test("only one standard tariff per type", () => {
   assert.ok(!codes(build(raw)[1]).has("several_standard_tariffs"));
 });
 
+test("standardBasegroup is for electricity and grid only", () => {
+  const flagged = (types: string[]) => {
+    const raw = ekzLike();
+    for (const tariff of raw.tariffs) tariff.standardBasegroup = types.includes(tariff.tariffType);
+    return build(raw)[1].filter((i) => i.code === "standard_not_applicable").map((i) => i.severity);
+  };
+  assert.deepEqual(flagged(["electricity", "grid"]), []);
+  assert.deepEqual(flagged(["metering"]), ["warning"]);
+  assert.deepEqual(flagged(["regional_fees"]), ["warning", "warning"]);
+});
+
 test("each cluster becomes its own product", () => {
   const [document] = build(ekz2027Like());
   const products = suggest(document as TariffDocument);

@@ -19,6 +19,25 @@ Art. 7b StromVV: utilities publish network, electricity and fee tariffs by 31 Au
 free address, machine-readable. Publishing on an API is voluntary for dynamic tariffs (HDN 7.6).
 There is no legal requirement for a machine-readable electricity label (EKZ, January 2026).
 
+## Which years a yearly file holds
+
+The file of a utility should hold two tariff years. It changes once a year, when the utility publishes
+the next year by 31 August:
+
+| Period | Years in the file |
+|---|---|
+| September 2026 to August 2027 | 2026 and 2027 |
+| September 2027 to August 2028 | 2027 and 2028 |
+
+So the current calendar year is always in the file. From September to December the other year is the
+next one, from January to August the previous one. VSE does not define this. EKZ, BKW and Schmerikon
+follow it in December 2026. A file with one year only is accepted.
+
+`build.ts` sorts the tariffs by the year of `startDate`, one `data/tariffs/<year>.json` each.
+`current.json` follows the calendar year, so it changes on 1 January and not in August. A year that is
+no longer in the source stays online as last built. It is not built again: a later change to its
+`curation/<year>.json` has no effect on `data/tariffs/<year>.json`.
+
 ## Differences between documents and real files
 
 | Topic | OpenAPI | NNMV annex 10 | Seen in real files | Handling |

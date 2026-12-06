@@ -45,6 +45,8 @@ The workspace folder holds all repos side by side:
   to real files in `docs/vse-notes.md`. Own additions are only additive, so a published file stays a
   valid VSE file. `data/checks.json` shows per utility which versions its files follow. Own files are
   written in 1.0.1, sources in 1.0.0 are read and converted (`So` becomes `Su`).
+- The file of a utility should hold two tariff years: 2026 and 2027 until the 2028 tariffs are
+  published by 31 August 2027, then 2027 and 2028. See `docs/vse-notes.md`.
 - Tariff forms: `constant`, `multilevel`, `dynamic`.
 - Tariff types: `electricity`, `grid`, `metering`, `regional_fees`.
 - Prices exclude VAT. Price windows are Swiss wall-clock time, written as in VSE 1.0.1: the
