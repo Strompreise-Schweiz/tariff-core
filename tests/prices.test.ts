@@ -609,3 +609,12 @@ test("a product year flags caps and implausible fees", () => {
     "Adelboden (15137): 1 CHF/kWh, regional fees are 0 to about 0.08 CHF/kWh (comment: Deckelung in CHF/a // Plafond en CHF/an: 24): do not add it to a total",
   ]);
 });
+
+test("a component that is null is left out", () => {
+  const raw = makeDay("2026-12-07");
+  raw.prices.forEach((entry: Obj) => { entry.feed_in = null; });
+  const { prices, notes } = read(raw);
+  assert.ok(prices.every((entry) => !("feed_in" in entry)));
+  assert.deepEqual(notes, ["left out component feed_in, which is null"]);
+  assert.ok(checkDay("2026-12-07", prices).complete);
+});

@@ -30,6 +30,18 @@ export function parseJson<T = unknown>(data: Buffer | string): T {
   return JSON.parse(text.replace(/^﻿/, ""));
 }
 
+/**
+ * The text of a UTF-16 file with a byte order mark, or undefined. Some utilities save their yearly
+ * file as "Unicode" on Windows. JSON must be UTF-8 (RFC 8259), so parseJson does not accept it.
+ */
+export function utf16Text(data: Buffer): string | undefined {
+  const isBig = data[0] === 0xfe && data[1] === 0xff;
+  if (!isBig && !(data[0] === 0xff && data[1] === 0xfe)) return undefined;
+  // writeFile may have added a single newline byte, which is half a UTF-16 character.
+  const even = Buffer.from(data.subarray(0, data.length - (data.length % 2)));
+  return (isBig ? even.swap16() : even).toString("utf16le");
+}
+
 export function readJson<T = unknown>(file: string): T {
   return parseJson<T>(readFileSync(file));
 }

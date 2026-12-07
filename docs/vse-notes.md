@@ -49,6 +49,9 @@ no longer in the source stays online as last built. It is not built again: a lat
 | Day | `weekdays` | `day: "*"` | `weekdays` at EKZ | Repaired |
 | Sunday | `So`, `Su` from 1.0.1 | `su` | `Su` at EKZ | Written as `Su` (1.0.1) |
 | End of day | `00:00` (FAQ), `23:59` from 1.0.1 | `00:00` | `23:59` at EKZ | Written as `23:59` (1.0.1), `24:00` and `00:00` converted |
+| End of a window | Same time as the next `from` | `07:00` | Last minute (`06:59`, then `07:00`) or late start (`20:00`, then `20:01`) at about 50 utilities | Gap of one minute closed at the quarter hour |
+| Encoding | JSON is UTF-8 | | UTF-16 at Evolon, Jungfraubahn and Saas-Almagell | Read, but not VSE conformant |
+| `prices.dynamic.url` | URI | | Without `https://` at AEW and CKW | Scheme added |
 | Window across midnight | Allowed | `21:00` to `07:00` | At BKW | Split in two, 1.0.1 requires `from` < `to` |
 | Refund | `prices.refundStorage` positive | `tariffType: refund` negative | `refundStorage` at EKZ | Repaired |
 | Type | Enum | `" regional_fees "` with spaces | | Repaired |

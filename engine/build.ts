@@ -22,7 +22,7 @@ import engine from "../package.json" with { type: "json" };
 import { emptyChecks, writeChecks, type Checks, type IncompleteDay } from "./lib/checks.ts";
 import { annotate, NO_UTILITY, parseCli, report } from "./lib/cli.ts";
 import { checkBytes } from "./lib/conformance.ts";
-import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, writeFile, writeJson, writeReadableJson } from "./lib/files.ts";
+import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, utf16Text, writeFile, writeJson, writeReadableJson } from "./lib/files.ts";
 import { datesIn, dayPath, daysIn, loadConfig, now, paths, rawUrl, SCHEMA_BASE, siteUrl, utilityRoots } from "./lib/repo.ts";
 import { writeIndex, type IndexedProduct } from "./lib/site-index.ts";
 import { storedDay } from "./lib/stored.ts";
@@ -127,7 +127,9 @@ function collectTariffs(root: string, org: SourceConfig, checks: Checks, current
     checks.sources.tariffs.push({ ...ref, vse: checkBytes(data) });
     let repaired: ReturnType<typeof repairTariffFile>;
     try {
-      repaired = repairTariffFile(parseJson(data));
+      const utf16 = utf16Text(data);
+      repaired = repairTariffFile(parseJson(utf16 ?? data));
+      if (utf16 !== undefined) repaired.repairs.unshift({ code: "utf16_to_utf8", detail: "read a UTF-16 file, JSON must be UTF-8", count: 1 });
     } catch (error) {
       result.failures.push(`tariffs ${source.name}: ${(error as Error).message}`);
       continue;

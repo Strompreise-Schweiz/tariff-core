@@ -10,6 +10,7 @@ import { coverageProblems, documentIssues } from "../engine/core/rules.ts";
 import { resolveProducts } from "../engine/core/product-spec.ts";
 import type { CuratedProduct, Issue, TariffDocument, TimePrice } from "../engine/core/types.ts";
 import { build as buildUtility } from "../engine/build.ts";
+import { parseJson, utf16Text } from "../engine/lib/files.ts";
 import { ekzLike, price, readJsonFile, setNow, tempDir, writeJsonFile, type Obj } from "./helpers.ts";
 
 /** Based on the example in NNMV annex 10, including its deviations from the OpenAPI. */
@@ -499,4 +500,38 @@ test("the pair the utility marks as standard is suggested as the default product
   assert.deepEqual(defaults.map((p) => [p.id, p.name]), [["standard", "Energie Erneuerbar + Netz 400ST"]]);
   // Without an unambiguous pair there is no default.
   assert.ok(!suggest({ ...ekzLike(), tariffs: assignIds(ekzLike().tariffs) } as TariffDocument).some((p) => p.default));
+});
+
+test("a gap of one minute between two windows is closed at the quarter hour", () => {
+  const raw = single("multilevel", { energy: [
+    price(0.05, { from: "00:00", to: "06:59" }),
+    price(0.1, { from: "07:00", to: "20:00" }),
+    price(0.05, { from: "20:01", to: "23:59" }),
+  ] });
+  const [document, issues] = build(raw);
+  assert.deepEqual(errors(issues), []);
+  assert.deepEqual(document.tariffs[0].prices.energy.map((e: Obj) => [e.from, e.to]), [["00:00", "07:00"], ["07:00", "20:00"], ["20:00", "23:59"]]);
+  assert.equal(document._meta.repairs.find((r: Obj) => r.code === "minute_gap_closed")?.count, 2);
+});
+
+test("a gap of more than one minute stays an error", () => {
+  const raw = single("multilevel", { energy: [price(0.05, { from: "00:00", to: "06:30" }), price(0.1, { from: "07:00", to: "23:59" })] });
+  const [document, issues] = build(raw);
+  assert.ok(codes(errors(issues)).has("energy_time_gap"));
+  assert.ok(!document._meta.repairs.some((r: Obj) => r.code === "minute_gap_closed"));
+});
+
+test("a dynamic url without a scheme gets https, a text stays invalid", () => {
+  const url = (value: string) => (repairTariffFile(single("dynamic", { dynamic: { url: value } })).document.tariffs[0] as Obj).prices.dynamic.url;
+  assert.equal(url("www.aew.ch/dynamic"), "https://www.aew.ch/dynamic");
+  assert.equal(url("https://api.example.ch/v1"), "https://api.example.ch/v1");
+  assert.equal(url("URL wird auf der Webseite bekannt gegeben."), "URL wird auf der Webseite bekannt gegeben.");
+});
+
+test("a UTF-16 file is read, also with the newline byte writeFile adds", () => {
+  const little = Buffer.from('﻿{"a":"ä"}', "utf16le");
+  for (const data of [little, Buffer.concat([little, Buffer.from("\n")]), Buffer.from(little).swap16()]) {
+    assert.deepEqual(parseJson(utf16Text(data)!), { a: "ä" });
+  }
+  assert.equal(utf16Text(Buffer.from("{}")), undefined);
 });

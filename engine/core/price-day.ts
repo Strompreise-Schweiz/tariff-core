@@ -47,6 +47,10 @@ export function readResponse(raw: ApiResponse, source: Pick<PriceSource, "compon
     };
     for (const [key, values] of Object.entries(item)) {
       if (TIME_KEYS.has(key)) continue;
+      if (values === null) { // Primeo sends "feed_in": null for a component the tariff does not have
+        notes.add(`left out component ${key}, which is null`);
+        continue;
+      }
       const target = componentMap[key] ?? key;
       if (target !== key) notes.add(`renamed component ${key} to ${target}`);
       entry[target] = (values as ComponentPrice[]).map((value) => {

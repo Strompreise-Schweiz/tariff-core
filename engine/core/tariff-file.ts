@@ -131,16 +131,48 @@ function toTimePrice(item: unknown, field: string, log: RepairLog): Loose[] {
   return toWindows(output.from, output.to, log).map(([from, to]) => ({ ...output, from, to }));
 }
 
+const isQuarterHour = (time: string) => /^\d{2}:(00|15|30|45)$/.test(time);
+
+/** The minute after a time such as 06:59. */
+function nextMinute(time: string): string {
+  const total = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 1;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Some sources name the last minute of a window as its end (06:59, then 07:00), or start the next
+ * one a minute late (20:00, then 20:01). Read literally, one minute a day has no price. Where one
+ * window ends exactly a minute before another of the same price list starts, both get the time of
+ * the two that is on a quarter hour. 23:59 is the end of the day in VSE 1.0.1 and stays.
+ */
+function closeMinuteGaps(windows: Loose[], log: RepairLog): Loose[] {
+  const isTime = (value: unknown): value is string => typeof value === "string" && /^\d{2}:\d{2}$/.test(value);
+  const starts = new Set(windows.map((w) => w.from).filter(isTime));
+  const ends = new Set(windows.map((w) => w.to).filter(isTime));
+  const lateStarts = new Map([...ends].filter((to) => isQuarterHour(to) && starts.has(nextMinute(to))).map((to) => [nextMinute(to), to]));
+  return windows.map((window) => {
+    const output = { ...window };
+    if (isTime(window.to) && window.to !== "23:59" && isQuarterHour(nextMinute(window.to)) && starts.has(nextMinute(window.to))) {
+      output.to = nextMinute(window.to);
+    }
+    if (lateStarts.has(window.from)) output.from = lateStarts.get(window.from);
+    if (output.to !== window.to || output.from !== window.from) {
+      log.add("minute_gap_closed", "closed a gap of one minute between two windows, such as 06:59 to 07:00");
+    }
+    return output;
+  });
+}
+
 /** Accept a list of prices, a plain number and the nested NNMV {"prices": [...]} shape. */
 function toTimePrices(value: unknown, field: string, log: RepairLog): Loose[] {
   if (isNumber(value)) return toTimePrice(value, field, log);
-  return ((value ?? []) as unknown[]).flatMap((item) => {
+  return closeMinuteGaps(((value ?? []) as unknown[]).flatMap((item) => {
     if (isObject(item) && "prices" in item && !("price" in item)) {
       log.add("nested_prices_flattened", "flattened nested prices (NNMV annex 10)");
       return (item.prices as unknown[]).flatMap((inner) => toTimePrice(inner, field, log));
     }
     return toTimePrice(item, field, log);
-  });
+  }), log);
 }
 
 function toSimplePrice(value: unknown, field: string, log: RepairLog): unknown {
@@ -191,6 +223,11 @@ function repairPrices(source: Loose, log: RepairLog): Loose {
     } else {
       output[field] = toTimePrices(output[field], field, log);
     }
+  }
+  // AEW and CKW leave out the scheme. A text that is not a host name with a path stays for the schema check.
+  if (isObject(output.dynamic) && /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(String(output.dynamic.url))) {
+    log.add("dynamic_url_scheme_added", "added the missing https:// to prices.dynamic.url");
+    output.dynamic = { ...output.dynamic, url: `https://${output.dynamic.url}` };
   }
   if ("municipalityTaxes" in output) {
     output.municipalityTaxes = repairRegional(output.municipalityTaxes, "municipalityBase", "municipalityEnergy", "municipalityComment", log);
