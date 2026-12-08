@@ -13,4 +13,4 @@ export { resolveProducts } from "./product-spec.ts";
 export { suggestProducts, withStandardProduct } from "./products.ts";
 export { applyWaivers, coverageProblems, documentIssues, hubIssues, priceDayIssues, schemaIssues, tariffIssues } from "./rules.ts";
 export { repairTariffFile } from "./tariff-file.ts";
-export { VSE_VERSIONS, vseValidator, type Conformance, type OpenApiDocument, type VseVersion } from "./vse.ts";
+export { openApiValidator, VSE_VERSIONS, vseValidator, type Conformance, type OpenApiDocument, type VseVersion } from "./vse.ts";

@@ -287,6 +287,10 @@ read it.
   | `suggested` | proposed by a person, not checked |
   | `choice` | several tariffs fit and nothing tells which applies: no `tariff`, not in the total, the customer adds one of `options` |
 
+- `usual`, next to `options` with basis `choice`, is the id of the metering tariff a household usually
+  has: direct metering in low voltage. The engine reads it from the names of the tariffs
+  ([`metering.ts`](engine/core/metering.ts)), the utility does not state it. A website preselects it and
+  says that it is an assumption. It is not in the total, and absent when the names do not tell.
 - `options` are the other tariffs of a component a customer may have, such as transformer metering,
   each alone with its prices. The total uses `tariff`.
 - `total` holds `electricity`, `grid` and `metering`, not only energy and grid: metering is charged to
@@ -341,7 +345,8 @@ hourly value of the API becomes four equal quarter-hour values (HDN 5.3).
 
 - **`tariffs/<year>/<tariff>/`**: what the API of a dynamic tariff sends, with the corrections of
   `curation/<year>.json` applied. `prices.dynamic.url` of the tariff points to
-  `tariffs/current/<tariff>.json`. If several tariffs use the same API, each gets the days.
+  `tariffs/current/<tariff>.json`. If several tariffs use the same API, each gets the days. An API in
+  version 2 of the SmartGridready template is [converted](schemas/smartgridready/README.md) to the HDN format.
 - **`products/<id>/<year>/`**: for each product with a dynamic tariff, every component of its total per
   quarter hour. The day prices of its dynamic tariffs, and from the yearly file everything else: base
   prices, metering, fixed energy or grid prices. The regional fees of the location are added from
@@ -403,7 +408,9 @@ Everything that is wrong, in one place, written by `build.ts` without timestamps
   "sources": {
     "tariffs": [{ "name": "ekz-all", "url": "...", "sha256": "...",
                   "vse": { "1.0.0": {...}, "1.0.1": {...} } }],   // the file of the utility vs. VSE
-    "days": [{ "id": "grid-400d", "url": "...", "enabled": true, "days": 6, "first": "...", "last": "..." }]
+    "days": [{ "id": "grid-400d", "url": "...", "enabled": true, "days": 6, "first": "...", "last": "...",
+               // the stored responses vs. the template of SmartGridready
+               "smartgridready": { "v1": { "valid": 6, "invalid": 0, "latest": {...} }, "v2": {...} } }]
   },
   "tariffs": [{                     // one entry per year
     "year": 2026,
@@ -418,6 +425,7 @@ Everything that is wrong, in one place, written by `build.ts` without timestamps
              "tariffs": ["2026/electricity-ekz-energie-dynamisch"],   // where the days are published
              "days": 7,
              "incomplete": [{ "date": "2026-11-14", "issues": ["96 of 96 intervals have no price per kWh"] }],
+             "notes": [],                                             // what was changed while reading
              "withoutTariff": [] }],                                  // days of a year without such a tariff
   "products": [{ "id": "standard", "year": 2026, "default": true,
                  "missing": [], "dynamic": [], "days": 0, "incomplete": [], "notes": [] }]
@@ -425,7 +433,9 @@ Everything that is wrong, in one place, written by `build.ts` without timestamps
 ```
 
 The VSE results group the errors by rule and path, with array indices as `*`, and list the ten most
-frequent groups. Information only, they do not block anything. `data/badges/vse-<version>.json` holds
+frequent groups. The `smartgridready` results count the stored responses that follow each version of the
+[template](schemas/smartgridready/) and show the result of the latest one. Both are information only and
+do not block anything. `data/badges/vse-<version>.json` holds
 the result for the files of the utility in the [shields.io endpoint format](https://shields.io/badges/endpoint-badge).
 
 Issues that block a year are listed in [`engine/core/rules.ts`](engine/core/rules.ts). An error of a

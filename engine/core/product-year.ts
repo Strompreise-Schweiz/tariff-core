@@ -272,6 +272,7 @@ export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
       sourceUrl: spec.sourceUrl,
       tariff,
       howToFind: spec.howToFind,
+      ...(spec.usual && options.some((o) => o.id === spec.usual) ? { usual: spec.usual } : {}),
       ...(options.length ? { options } : {}),
     };
   }

@@ -21,7 +21,7 @@ import type {
 import engine from "../package.json" with { type: "json" };
 import { emptyChecks, writeChecks, type Checks, type IncompleteDay } from "./lib/checks.ts";
 import { annotate, NO_UTILITY, parseCli, report } from "./lib/cli.ts";
-import { checkBytes } from "./lib/conformance.ts";
+import { checkBytes, checkDayFormats } from "./lib/conformance.ts";
 import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, utf16Text, writeFile, writeJson, writeReadableJson } from "./lib/files.ts";
 import { datesIn, dayPath, daysIn, loadConfig, now, paths, rawUrl, SCHEMA_BASE, siteUrl, utilityRoots } from "./lib/repo.ts";
 import { writeIndex, type IndexedProduct } from "./lib/site-index.ts";
@@ -282,6 +282,7 @@ function buildDays(root: string, org: SourceConfig, source: PriceSource, years: 
   const days = daysIn(paths.daySources(root, source.id));
   const incomplete: IncompleteDay[] = [];
   const withoutTariff: string[] = [];
+  const notes = new Set<string>();
   const published = new Set<string>();
   const corrections = new Map<string, Curation["prices"]>();
   for (const day of days) {
@@ -299,6 +300,7 @@ function buildDays(root: string, org: SourceConfig, source: PriceSource, years: 
       incomplete.push({ date: day, issues: [`stored response cannot be read: ${(error as Error).message}`] });
       continue;
     }
+    stored.notes.forEach((note) => notes.add(note));
     if (!stored.prices.length) {
       incomplete.push({ date: day, issues: ["the stored response has no intervals for this day"] });
       continue;
@@ -334,8 +336,12 @@ function buildDays(root: string, org: SourceConfig, source: PriceSource, years: 
     }
   }
   const linked = [...years].flatMap(([year, document]) => tariffsOf(document, source).map((t) => `${year}/${t.id}`));
-  checks.sources.days.push({ id: source.id, url: source.url, enabled: source.enabled !== false, days: days.length, first: days[0] ?? null, last: days.at(-1) ?? null });
-  checks.days.push({ id: source.id, tariffs: linked, days: days.length, incomplete, withoutTariff });
+  const smartgridready = checkDayFormats(days.map((day) => dayPath(paths.daySources(root, source.id), day)));
+  checks.sources.days.push({
+    id: source.id, url: source.url, enabled: source.enabled !== false, days: days.length, first: days[0] ?? null, last: days.at(-1) ?? null,
+    ...(smartgridready ? { smartgridready } : {}),
+  });
+  checks.days.push({ id: source.id, tariffs: linked, days: days.length, incomplete, notes: [...notes].sort(compareText), withoutTariff });
   console.log(`[${org.slug}] days ${source.id}: ${days.length} days for ${linked.join(", ") || "no tariff"}, ${incomplete.length} incomplete, ${withoutTariff.length} without tariff`);
   return published;
 }

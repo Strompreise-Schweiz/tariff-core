@@ -5,6 +5,7 @@
  * proposed: a product lists every regional fee tariff of its voltage level, as published.
  * No Node APIs.
  */
+import { usualMetering } from "./metering.ts";
 import { candidates, fitsLevel, resolveProducts } from "./product-spec.ts";
 import { slugify } from "./json.ts";
 import type { CuratedProduct, Tariff, TariffDocument } from "./types.ts";
@@ -21,7 +22,8 @@ function standardPair(tariffs: Tariff[]): { electricity: Tariff; grid: Tariff } 
 /**
  * Adds the standard product of a household if the curation has none: the electricity and grid tariff
  * the utility marks with standardBasegroup. VSE does not say which metering tariff belongs to them, so
- * the only one that fits is in the total, and of several the customer chooses. Nothing is guessed:
+ * the only one that fits is in the total, and of several the customer chooses, with a hint which one is
+ * usual. Nothing is guessed:
  * without an unambiguous pair there is no standard product.
  */
 export function withStandardProduct(document: TariffDocument): TariffDocument {
@@ -29,6 +31,7 @@ export function withStandardProduct(document: TariffDocument): TariffDocument {
   if (!pair || document.products.some((p) => p.default || p.id === "standard")) return document;
   const { electricity, grid } = pair;
   const metering = candidates(document.tariffs, "metering", grid.customerVoltageLevel);
+  const usual = usualMetering(metering)?.id;
   const { products } = resolveProducts([{
     id: "standard",
     name: `${electricity.tariffName} + ${grid.tariffName}`,
@@ -37,7 +40,7 @@ export function withStandardProduct(document: TariffDocument): TariffDocument {
       electricity: electricity.id,
       grid: grid.id,
       ...(metering.length === 1 ? { metering: metering[0].id } : {}),
-      ...(metering.length > 1 ? { metering: { basis: "choice" as const, options: metering.map((t) => t.id) } } : {}),
+      ...(metering.length > 1 ? { metering: { basis: "choice" as const, options: metering.map((t) => t.id), ...(usual ? { usual } : {}) } } : {}),
     },
   }], document.tariffs);
   return { ...document, products: [...products, ...document.products] };

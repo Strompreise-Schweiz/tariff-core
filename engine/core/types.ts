@@ -86,6 +86,8 @@ export interface ProductComponent {
   sourceUrl?: string;
   /** Other tariffs of the same type a customer may have instead, such as transformer metering. */
   options?: string[];
+  /** Basis choice: the option a household usually has, read from the names. A hint, not in the total. */
+  usual?: string;
   /** How a customer finds out which option applies. */
   howToFind?: string;
 }
@@ -307,6 +309,8 @@ export interface ProductYearComponent {
   howToFind?: string;
   /** Each option alone: its monthly prices, and its prices per kWh as one price or per window. */
   options?: { id: string; tariffName: string; comment?: string; fixed: ComponentPrice[]; energy?: ComponentPrice[]; windows?: ProductWindow[] }[];
+  /** Basis choice: the option a household usually has, read from the names. A hint, not in the total. */
+  usual?: string;
 }
 
 export type ProductComponents = Partial<Record<ProductSlot, ProductYearComponent>>;

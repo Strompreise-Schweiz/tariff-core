@@ -5,10 +5,13 @@
  *         {"start_timestamp": ..., "end_timestamp": ...,
  *          "<component>": [{"unit": "CHF_kWh"|"CHF_m", "value": ...}, ...], ...}]}
  *
+ * Version 2 of the SmartGridready template is converted to this format, see price-v2.ts.
+ *
  * Reads an API response, checks one Swiss calendar day, splits it into quarter hours and applies
  * the corrections from curation. No Node APIs.
  */
 import { compareText } from "./json.ts";
+import { fromVersion2, isVersion2 } from "./price-v2.ts";
 import { dayBounds, formatTimestamp, inZurich, parseTimestamp, zurichDate } from "./time.ts";
 import type { ComponentPrice, DayCheck, PriceCorrection, PriceInterval, PriceSource } from "./types.ts";
 
@@ -45,6 +48,11 @@ export function readResponse(raw: ApiResponse, source: Pick<PriceSource, "compon
       start_timestamp: formatTimestamp(inZurich(start.ms)),
       end_timestamp: formatTimestamp(inZurich(end.ms)),
     };
+    byStart.set(start.ms, entry);
+    if (isVersion2(item)) { // component_map is for version 1: in version 2 dso is not the same as grid
+      Object.assign(entry, fromVersion2(item, notes));
+      continue;
+    }
     for (const [key, values] of Object.entries(item)) {
       if (TIME_KEYS.has(key)) continue;
       if (values === null) { // Primeo sends "feed_in": null for a component the tariff does not have
@@ -59,7 +67,6 @@ export function readResponse(raw: ApiResponse, source: Pick<PriceSource, "compon
         return { unit, value: value.value };
       });
     }
-    byStart.set(start.ms, entry);
   }
   const prices = [...byStart.entries()].sort(([a], [b]) => a - b).map(([, entry]) => entry);
   return { prices, notes: [...notes].sort(compareText) };

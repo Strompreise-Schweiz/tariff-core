@@ -138,6 +138,11 @@ has a default product. If the utility marks none or several, there is no standar
 are published all the same, and the issue is for the utility. VSE does not say which metering tariff
 belongs to it. With several, none is in the total and the customer chooses, as with regional fees.
 
+Without metering a website shows a price that is too low by about CHF 5 to 7 a month. A household
+almost always has direct metering; transformer metering is for large connections, at some utilities
+from 80 A. So `usual` names that option when the tariff names tell. It is a hint to preselect, not part
+of the total: the utility does not state it.
+
 A broken standard tariff is left out like any other. It costs the standard product, not the year.
 
 ## The open data has no mark "verified"

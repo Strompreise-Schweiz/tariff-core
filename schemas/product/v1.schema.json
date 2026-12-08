@@ -332,6 +332,10 @@
         "tariff": {
           "type": "object"
         },
+        "usual": {
+          "type": "string",
+          "description": "Basis choice: the id of the option a household usually has, such as direct metering. Read from the names of the tariffs, not stated by the utility. A hint to preselect it, not in the total."
+        },
         "howToFind": {
           "type": "string"
         },

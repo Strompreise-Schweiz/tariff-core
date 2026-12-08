@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { applyCuration, assignIds } from "../engine/core/curation.ts";
 import { repairTariffFile } from "../engine/core/tariff-file.ts";
 import { suggestProducts as suggest, withStandardProduct } from "../engine/core/products.ts";
+import { usualMetering } from "../engine/core/metering.ts";
 import { coverageProblems, documentIssues } from "../engine/core/rules.ts";
 import { resolveProducts } from "../engine/core/product-spec.ts";
-import type { CuratedProduct, Issue, TariffDocument, TimePrice } from "../engine/core/types.ts";
+import type { CuratedProduct, Issue, Tariff, TariffDocument, TimePrice } from "../engine/core/types.ts";
 import { build as buildUtility } from "../engine/build.ts";
 import { parseJson, utf16Text } from "../engine/lib/files.ts";
 import { ekzLike, price, readJsonFile, setNow, tempDir, writeJsonFile, type Obj } from "./helpers.ts";
@@ -271,15 +272,34 @@ test("the standard product is made from what the utility marks, and only from an
   const [product, ...more] = products(raw);
   assert.deepEqual([product.id, product.name, product.default, more.length], ["standard", "Energie Erneuerbar + Netz 400ST", true, 0]);
   assert.deepEqual(Object.values(product.components).map((c) => c.basis), ["standardBasegroup", "standardBasegroup", "only"]);
-  // Several metering tariffs: none is guessed, the customer chooses.
+  // Several metering tariffs: none is in the total, the customer chooses. Both cost the same here, so the
+  // first is the hint.
   raw.tariffs.push({ ...structuredClone(raw.tariffs[5]), tariffName: "Messung Wandler" });
-  assert.deepEqual(products(raw)[0].components.metering, { basis: "choice", options: ["metering-messung-ne7", "metering-messung-wandler-ne7"] });
+  assert.deepEqual(products(raw)[0].components.metering, { basis: "choice", options: ["metering-messung-ne7", "metering-messung-wandler-ne7"], usual: "metering-messung-ne7" });
   assert.deepEqual(products(marked("Energie Erneuerbar")), []);
   assert.deepEqual(products(marked("Energie Erneuerbar", "Netz 400ST", "Netz 400F")), []);
   const otherLevel = marked("Energie Erneuerbar", "Netz 400ST");
   otherLevel.tariffs[0].customerVoltageLevel = 5;
   assert.deepEqual(products(otherLevel), []);
   assert.ok(codes(build(otherLevel)[1]).has("standard_tariffs_do_not_fit"));
+});
+
+test("the usual metering tariff of a household is direct metering, if the names tell", () => {
+  const tariff = (tariffName: string, price: number, customerType = "") => ({ id: tariffName, tariffName, customerType, prices: { base: { price, priceUnit: "CHF/M" } } }) as unknown as Tariff;
+  const usual = (...tariffs: Tariff[]) => usualMetering(tariffs)?.id;
+  assert.equal(usual(tariff("Messung indirekt Netzebene 7", 25), tariff("Messung direkt Netzebene 7", 5), tariff("Virtueller Messpunkt", 1.5)), "Messung direkt Netzebene 7");
+  assert.equal(usual(tariff("NS mit Wandlermessung", 16), tariff("NS ohne Wandlermessung", 5.5)), "NS ohne Wandlermessung");
+  assert.equal(usual(tariff("WM7 2027", 12), tariff("DM7 2027", 5)), "DM7 2027");
+  assert.equal(usual(tariff("B", 12, "Basse tension avec mesure par transformateur"), tariff("A", 6, "Basse tension sans mesure par transformateur")), "A");
+  assert.equal(usual(tariff("Comptage moyenne tension avec mesure directe", 50), tariff("Comptage basse tension avec mesure directe", 6.7)), "Comptage basse tension avec mesure directe");
+  // The name counts before the customer group.
+  assert.equal(usual(tariff("NS Wandlermessung", 10, "0.4kV"), tariff("NS Direktmessung", 6, "Direktmessung (0.4kV)")), "NS Direktmessung");
+  // All cost the same: any is right, but not the one of a building site.
+  assert.equal(usual(tariff("Standard 1", 7, "Baustrom"), tariff("Standard 2", 7, "Basis")), "Standard 2");
+  // Not clear: nothing is suggested.
+  assert.equal(usual(tariff("Messung", 5), tariff("Messung Gewerbe", 14)), undefined);
+  assert.equal(usual(tariff("Haushalt direkt", 5), tariff("Gewerbe direkt", 14)), undefined);
+  assert.equal(usual(), undefined);
 });
 
 test("a curated default product replaces the automatic one", () => {

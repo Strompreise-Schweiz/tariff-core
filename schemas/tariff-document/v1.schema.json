@@ -555,6 +555,10 @@
           },
           "description": "Other tariffs of the same type a customer may have instead."
         },
+        "usual": {
+          "type": "string",
+          "description": "Basis choice: the id of the option a household usually has, such as direct metering. Read from the names of the tariffs, not stated by the utility. A hint to preselect it, not in the total."
+        },
         "howToFind": {
           "type": "string",
           "description": "How a customer finds out which option applies."

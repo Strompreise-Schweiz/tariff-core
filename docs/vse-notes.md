@@ -11,6 +11,7 @@ changed between versions. The PDF documents are not redistributed here.
 | NNMV 2025, annex 10 and chapter 7.3 | Static tariffs, example is illustrative only |
 | FAQ machine-readable tariffs (2025) | Interpretations, states that OpenAPI is binding |
 | HDN 2025, chapter 7 | Dynamic tariffs: API format and query parameters |
+| SmartGridready template for day price APIs, v1 (2026) and v2 (2027), copies in [`schemas/smartgridready/`](../schemas/smartgridready/) | HDN chapter 7 as OpenAPI definition. Not published by the VSE |
 | HDN annexes 1 to 3 | Examples: Groupe E Vario, Swisspower, AEM |
 
 ## Legal background
@@ -75,6 +76,8 @@ no longer in the source stays online as last built. It is not built again: a lat
 - Seen: Groupe E from 17:00, Swisspower by 16:00, EKZ from 18:00.
 - Types (table 3): `electricity`, `feed_in`, `grid`, `integrated` (= grid + electricity), `regional_fees`.
 - Example in HDN 7.4.1 uses `tariff_type=dso` for what table 3 calls `grid`.
+- Version 2 of the SmartGridready template gives `grid`, `dso` and `integrated` another meaning. No API used it in December 2026, see [`schemas/smartgridready/`](../schemas/smartgridready/).
+- CKW writes timestamps without seconds (`2026-12-03T23:00Z`), which version 1 of the template does not allow. They are read.
 - Prices can be negative (HDN 5.4.3, annex 1).
 - Tariffs can differ by location or customer (HDN 5.5). EKZ has four clusters from 2027.
 - If nothing is published, the tariff rules define a fallback (HDN 7.2). At EKZ the standard tariff applies if the API is not available by 20:00 the day before. This project does not apply fallbacks, so the data cannot show if one applied.

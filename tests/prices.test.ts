@@ -343,7 +343,7 @@ test("checks.json lists incomplete days", () => {
   const checks = readJsonFile(path.join(root, "data/checks.json"));
   assert.deepEqual(checks.days, [{
     id: "grid-d", tariffs: [`2026/${GRID}`], days: 1,
-    incomplete: [{ date: "2026-11-14", issues: ["96 of 96 intervals have no price per kWh"] }], withoutTariff: [],
+    incomplete: [{ date: "2026-11-14", issues: ["96 of 96 intervals have no price per kWh"] }], notes: [], withoutTariff: [],
   }]);
   assert.equal(checks.summary.incompleteDays, 1);
   assert.equal(readJsonFile(published(root, "2026-11-14"))._meta.complete, false);
@@ -479,13 +479,16 @@ test("with several metering tariffs the automatic standard product leaves the ch
   const source = ekzLike();
   for (const tariff of source.tariffs) tariff.standardBasegroup = ["Energie Erneuerbar", "Netz 400ST"].includes(tariff.tariffName);
   source.tariffs.push({ ...structuredClone(source.tariffs[5]), tariffName: "Messung Wandler", prices: { base: { price: 25, priceUnit: "CHF/M" } } });
+  source.tariffs[5].tariffName = "Messung direkt";
   writeJsonFile(path.join(root, "curation/2026.source.json"), source);
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026 });
   assert.equal(build(root), 0);
   const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
   assert.deepEqual(schemaIssues(doc, "product"), []);
   assert.deepEqual([doc.default, doc.missing, doc.components.metering.basis, doc.components.metering.tariff], [true, ["metering"], "choice", undefined]);
-  assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.tariffName, o.fixed[0].value]), [["Messung", 5], ["Messung Wandler", 25]]);
+  assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.tariffName, o.fixed[0].value]), [["Messung direkt", 5], ["Messung Wandler", 25]]);
+  // A hint which one is usual, but not in the total.
+  assert.equal(doc.components.metering.usual, doc.components.metering.options[0].id);
   assert.deepEqual(doc.total.fixed.total, [{ unit: "CHF_m", value: 3 }]);
 });
 
