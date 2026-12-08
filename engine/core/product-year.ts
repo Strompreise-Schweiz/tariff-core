@@ -181,7 +181,7 @@ function alone(tariffs: Tariff[], notes: Set<string>): { fixed: ComponentPrice[]
  * than one of them is not optional, a note names them, so a person can mark the others with
  * regionalFees.optional.
  */
-export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional: string[] = []):
+export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional: string[] = [], usual?: string[]):
   Pick<RegionalFees, "cantons" | "municipalities"> {
   const entryOf = (tariff: Tariff, prices: Tariff["prices"], comment: unknown): FeeEntry => {
     const text = typeof comment === "string" ? comment.trim() : "";
@@ -194,7 +194,7 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional:
       ...alone([{ ...tariff, prices }], notes),
       ...(statesCap(text) ? { capped: true as const } : {}),
       ...(feeEntries([{ ...tariff, prices }]).some(isImplausible) ? { implausible: true as const } : {}),
-      ...(matchesId(tariff.id, optional) ? { optional: true as const } : {}),
+      ...((usual ? !usual.includes(tariff.id) : matchesId(tariff.id, optional)) ? { optional: true as const } : {}),
     };
   };
   const cantons = new Map<string, FeeEntry[]>();
@@ -219,7 +219,7 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional:
   const byTariff = (a: FeeEntry, b: FeeEntry) => compareText(a.name, b.name) || Number(a.optional ?? false) - Number(b.optional ?? false) || compareText(a.tariff, b.tariff);
   const check = (label: string, entries: FeeEntry[]) => {
     for (const [name, same] of Map.groupBy(entries.filter((e) => !e.optional), (e) => e.name)) {
-      if (same.length < 2) continue;
+      if (new Set(same.map((e) => e.tariff)).size < 2) continue;
       notes.add(`${label}: ${same.length} tariffs named ${name} (${same.map((e) => e.tariff).join(", ")}), usually variants of one fee: `
         + "mark those a household does not pay with regionalFees.optional");
     }
@@ -278,13 +278,13 @@ export function productYear(product: Product, tariffs: Tariff[]): ProductYear {
   }
   const { total, notes: totalNotes } = productTotal(inTotal);
   totalNotes.forEach((note) => notes.add(note));
-  const { tariffs: feeIds, optional, sourceUrl, note } = product.regionalFees ?? { tariffs: [] };
+  const { tariffs: feeIds, usual, optional, sourceUrl, note } = product.regionalFees ?? { tariffs: [] };
   const selected = feeIds.map((id) => byId.get(id)).filter((t): t is Tariff => t !== undefined);
   const regionalFees: RegionalFees = {
     tariffs: selected.map((t) => t.id),
     ...(sourceUrl ? { sourceUrl } : {}),
     ...(note ? { note } : {}),
-    ...regionalFeesOf(selected, notes, optional),
+    ...regionalFeesOf(selected, notes, optional, usual),
   };
   return { components, missing, regionalFees, total, notes: [...notes].sort(compareText) };
 }

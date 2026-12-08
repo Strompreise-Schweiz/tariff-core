@@ -113,6 +113,21 @@ name, and moved fees to the whole supply area with `everywhere`. A selection by 
 for second meters, so it was added to the fee of 20 municipalities. Listing the entries as published
 avoids such decisions in the data.
 
+## basicSupply says which fees a household pays
+
+Until 8.2.0 a website had to guess: entries with different names add up, entries with the same name are
+variants. Both are wrong for many utilities. Nidwalden publishes its concession fee as three tariffs, for
+NE3, NE5 and NE7, so three fees were added instead of one. Romande Energie publishes a cantonal tax and a
+cantonal charge in one tariff, so one of two was missing.
+
+A tariff is a price list for a group of customers. So the question is which tariffs a household has, and
+then every entry of those tariffs counts. The names answer it for almost every location: network level,
+building site or street lighting, the name or customer group of the standard grid tariff. A fee for energy
+policy (Energiefonds, Klimarappen) is paid next to the concession fee. Where the names do not tell, no
+fee is named and the customer is asked: no price is better than a wrong one.
+
+It is a list of ids in the yearly file, not a sum, so the file stays a VSE file and the choice stays visible.
+
 ## A product day holds every component, per quarter hour
 
 A customer of a dynamic tariff pays more than the dynamic part: a base price, metering, fees, perhaps a

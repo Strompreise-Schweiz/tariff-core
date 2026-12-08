@@ -395,7 +395,7 @@
         },
         "optional": {
           "const": true,
-          "description": "Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it, so a website does not preselect it."
+          "description": "A household in the basic supply usually does not pay it, or nothing tells: a website does not preselect it."
         },
         "implausible": {
           "const": true,

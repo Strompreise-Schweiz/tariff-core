@@ -181,6 +181,13 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
       }
     }
   }],
+  "basicSupply": {                  // ADDED: what a household in the basic supply has, see below
+    "name": "EKZ Energie Erneuerbar + EKZ Netz 400ST",              // only if the curation has one
+    "electricity": { "tariff": "electricity-...", "from": "utility" },
+    "grid": { "tariff": "grid-...", "from": "utility" },
+    "metering": { "tariff": "metering-...", "from": "project" },
+    "regionalFees": { "tariffs": ["regional-fees-..."], "from": "project" }
+  },
   "products": [{                    // ADDED: which tariffs belong together
     "id": "energie-dynamisch-netz-400d",
     "name": "EKZ Energie Dynamisch + Netz 400D",
@@ -207,6 +214,21 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
   }
 }
 ```
+
+### `basicSupply`: which tariffs a household has
+
+Only ids: nothing is summed, and every tariff stays in `tariffs` as published. `from` says who states it:
+`utility` is `standardBasegroup`, `project` is this project, from the curation or read from the names
+([`basic-supply.ts`](engine/core/basic-supply.ts)). What is not known is absent.
+
+What a household pays: **electricity + grid + metering + every entry the tariffs in `regionalFees` have for
+its canton and its municipality.** An entry that is repeated exactly counts once.
+
+- `metering` is the usual case, direct metering. The connection decides, so let the customer change it.
+- `regionalFees` leaves out the fees of other network levels and customer groups. It can hold two tariffs
+  for one location, such as a concession fee and an energy fund: both are paid. Several entries of one
+  tariff for one location, such as a cantonal tax and a cantonal charge, are parts of the fee and add up.
+- A location that has fees, but none of these tariffs, is unclear: ask the customer, do not add anything.
 
 The issues of the year are in `data/checks.json`, not in the file.
 
@@ -299,12 +321,10 @@ read it.
 - `regionalFees` holds the fees that depend on the location, from the `regional_fees` tariffs of the
   product. `cantons` has one item per canton of `cantonalTaxes`, `municipalities` one per
   `municipalityNumber` of `municipalityTaxes`. Each lists its `entries` as published: one per tariff,
-  nothing summed, nothing left out. Entries with different names are different fees; entries with the
-  same name are usually variants of one fee. What a customer pays:
+  nothing summed, nothing left out. What a household pays:
 
-  **total + one entry per name of their canton + one entry per name of their municipality**, where
-  these exist. `optional` marks the entries the curation suggests a household does not pay. If a
-  location has more than one entry of the same name that is not optional, `_meta.notes` names it.
+  **total + every entry of their canton and municipality that is not `optional`.** `optional` marks what
+  is not in [`basicSupply`](#basicsupply-which-tariffs-a-household-has).
 
   An entry has monthly prices in `fixed` and the price per kWh in `energy`, or in `windows` if it
   depends on the time. For a dynamic product it is added to every quarter hour. `name` is the
@@ -316,7 +336,7 @@ read it.
   |---|---|---|
   | Canton ZH | Kantonale Abgaben, up to 500 MWh and above 500 MWh (`optional`) | one of them |
   | Adorf | Konzessionsabgabe | it |
-  | Bdorf | Konzessionsabgabe and Energieabgabe | both, they have different names |
+  | Bdorf | Konzessionsabgabe and Energieabgabe | both |
   | Cdorf | Konzessionsabgabe, and Konzessionsabgabe für Zweitzähler (`optional`) | one of them |
   | Edorf | Konzessionsabgabe, and Zweitzählerabgabe (`optional`) | one of them: the second for a second meter |
   | Ddorf (ZG) | Konzessionsabgabe, no cantonal fee for ZG | it |

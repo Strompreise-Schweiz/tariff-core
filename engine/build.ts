@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import { withBasicSupply } from "./core/basic-supply.ts";
 import { composeDay } from "./core/compose.ts";
 import { applyCuration, assignIds } from "./core/curation.ts";
 import { excludeBrokenTariffs } from "./core/exclusion.ts";
@@ -211,7 +212,7 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
     // A tariff with an error of its own is left out and listed, so it does not block the rest of the year.
     const { document: remaining, excluded, issues } = excludeBrokenTariffs(built, checkYear);
     // After the exclusion, so a broken tariff costs the standard product and not the year.
-    const document = withStandardProduct(remaining);
+    const document = withBasicSupply(remaining);
     const yearErrors = report(issues, `${org.slug} ${year}`);
     for (const tariff of excluded) annotate("warning", `${org.slug} ${year}: left out ${tariff.id}: ${tariff.problems.join("; ")}`);
     const output = path.join(tariffsDir, `${year}.json`);

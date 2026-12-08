@@ -3,6 +3,7 @@
  * validation. A website imports from here to check a file with the same rules as the workflows.
  */
 export * from "./types.ts";
+export { basicSupply, distinctTaxes, supplyProducts, withBasicSupply } from "./basic-supply.ts";
 export { composeDay, priceAt } from "./compose.ts";
 export { applyCuration, assignIds } from "./curation.ts";
 export { excludeBrokenTariffs } from "./exclusion.ts";

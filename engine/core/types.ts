@@ -120,7 +120,8 @@ export interface Product extends Open {
   note?: string;
   components: Partial<Record<ProductSlot, ProductComponent>>;
   /** The regional fee tariffs of the voltage level, resolved to ids, and those suggested as optional. */
-  regionalFees: { tariffs: string[]; optional?: string[]; sourceUrl?: string; note?: string };
+  /** usual: those a household pays, as in basicSupply. Every other tariff is then optional. */
+  regionalFees: { tariffs: string[]; usual?: string[]; optional?: string[]; sourceUrl?: string; note?: string };
   selection?: { kind: string; value: string; howToFind?: string };
 }
 
@@ -174,6 +175,21 @@ export interface SourceRef {
   sha256: string;
 }
 
+/** Who says that a household has a tariff: the utility with standardBasegroup, or this project from the names or the curation. */
+export type SupplyFrom = "utility" | "project";
+
+/** The tariffs a household in the basic supply has, by id. What is not known is absent. Nothing is summed. */
+export interface BasicSupply {
+  /** A short name, if the curation has one. Else the names of the tariffs. */
+  name?: string;
+  electricity?: { tariff: string; from: SupplyFrom };
+  grid?: { tariff: string; from: SupplyFrom };
+  /** The usual metering tariff. Which one applies depends on the connection. */
+  metering?: { tariff: string; from: SupplyFrom };
+  /** Add up every entry these tariffs have for the canton and the municipality of the customer. */
+  regionalFees?: { tariffs: string[]; from: SupplyFrom };
+}
+
 /** data/tariffs/<year>.json: a VSE file with additions. */
 export interface TariffDocument {
   $schema?: string;
@@ -195,6 +211,8 @@ export interface TariffDocument {
     /** The corrections from curation/<year>.json. */
     corrections: AppliedCuration[];
   };
+  /** What a household in the basic supply has. */
+  basicSupply?: BasicSupply;
   tariffs: Tariff[];
   products: Product[];
 }
@@ -337,7 +355,7 @@ export interface FeeEntry {
   capped?: true;
   /** Too high to be a price per kWh, such as 1 CHF/kWh: do not add it to a total. */
   implausible?: true;
-  /** Suggested in the curation (regionalFees.optional): a household in the basic supply usually does not pay it. */
+  /** A household in the basic supply usually does not pay it, or nothing tells: do not preselect it. */
   optional?: true;
 }
 
