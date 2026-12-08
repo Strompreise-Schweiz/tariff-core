@@ -52,18 +52,14 @@ The change was made without compatibility, because nothing was in production. Th
 `legacy-default` (August to November 2026, fetched without `tariff_name`, so not a dynamic tariff) was
 deleted with it. From now on, stored responses are not deleted.
 
-## Products are what a customer pays
+## The files say which tariffs, a program adds them up
 
-The VSE format lists tariffs, but nobody pays a single tariff: a household pays energy, grid,
-metering and fees together. A price sheet shows this per product, and the published data has to as
-well, or every visitor has to assemble it. So every product has a yearly file
-`data/products/<id>/<year>.json` with the tariffs it is made of and their sum: the monthly prices in
-`total.fixed` and the prices per kWh in `total.windows`, in one set of time windows for all
-components. A product with a dynamic tariff also has its day files.
-
-One product per year is marked `default`: what a household in the basic supply gets without
-choosing anything. It is the first thing a visitor needs, so the index and the status page start
-with it. VSE 1.0.1 has `standardBasegroup` for one electricity and one grid tariff.
+Until version 9 every product had files of its own in `data/products/`, with every component and the
+total. That was a second format next to VSE, and still not the price of a customer: the metering tariff
+and the fees depend on the connection and the location. Version 10 removes these files. The yearly file
+stays a VSE file with the hint `basicSupply`, and the functions that add up are in `engine/core/`, for
+everyone to use. Products besides the basic supply, such as the dynamic ones of EKZ, stay a list of ids
+in `products` of the yearly file, because only a person knows which tariffs belong together.
 
 ## Each component says where its choice comes from
 
@@ -84,7 +80,7 @@ component is `only`.
 VSE has `cantonalTaxes` and `municipalityTaxes` in `regional_fees` tariffs: a list of cantons and a list
 of municipalities, each with a price per kWh and per month. A customer pays the entry of their canton
 and the entry of their municipality. A product does not know where the customer lives, so the total
-holds only electricity, grid and metering, and `regionalFees` of the product year lists the fees per
+holds only electricity, grid and metering, and `regionalFees` of `productYear` lists the fees per
 canton and per municipality. A website lets the visitor choose canton and municipality and adds both
 entries. For a dynamic product they are a fixed amount added to every quarter hour.
 
@@ -118,7 +114,7 @@ avoids such decisions in the data.
 Until 8.2.0 a website had to guess: entries with different names add up, entries with the same name are
 variants. Both are wrong for many utilities. Nidwalden publishes its concession fee as three tariffs, for
 NE3, NE5 and NE7, so three fees were added instead of one. Romande Energie publishes a cantonal tax and a
-cantonal charge in one tariff, so one of two was missing.
+cantonal charge in one tariff: by that rule only one of the two would count.
 
 A tariff is a price list for a group of customers. So the question is which tariffs a household has, and
 then every entry of those tariffs counts. The names answer it for almost every location: network level,
@@ -128,15 +124,11 @@ fee is named and the customer is asked: no price is better than a wrong one.
 
 It is a list of ids in the yearly file, not a sum, so the file stays a VSE file and the choice stays visible.
 
-## A product day holds every component, per quarter hour
+## A day of a product is composed in quarter hours
 
 A customer of a dynamic tariff pays more than the dynamic part: a base price, metering, fees, perhaps a
-fixed energy price. `data/products/<id>/` puts all of it into one day file, so a consumer needs one file
-per day and no knowledge of the yearly file. Quarter hours, because smart meters measure in quarter
-hours (HDN 5.3), and an hourly value is four equal quarter-hour values.
-
-Day files are per product, not per tariff, because only a product says which tariffs belong together.
-A dynamic tariff in several products (EKZ energy with four grid clusters from 2027) appears in each.
+fixed energy price. `composeDay` puts all of it into one day. Quarter hours, because smart meters measure
+in quarter hours (HDN 5.3), and an hourly value is four equal quarter-hour values.
 
 ## A day without prices per kWh is incomplete
 
@@ -144,12 +136,12 @@ On 2026-11-14 the EKZ API answered with 96 intervals that had only the monthly b
 per kWh, before it published the day. The old check counted intervals and called it complete. Now
 every interval must have a price per kWh.
 
-## The standard product comes from the utility
+## The basic supply comes from the utility
 
 Nobody can put together the standard product of 600 utilities by hand, and it is not this project's
-decision: the utility knows what a household gets without choosing. So `build.ts` makes the product
-`standard` from the electricity and grid tariff marked with `standardBasegroup`, unless the curation
-has a default product. If the utility marks none or several, there is no standard product, the tariffs
+decision: the utility knows what a household gets without choosing. So `build.ts` fills
+`basicSupply` from the electricity and grid tariff marked with `standardBasegroup`, unless the curation
+has a default product. If the utility marks none or several, they are absent, the tariffs
 are published all the same, and the issue is for the utility. VSE does not say which metering tariff
 belongs to it. With several, none is in the total and the customer chooses, as with regional fees.
 
@@ -158,7 +150,7 @@ almost always has direct metering; transformer metering is for large connections
 from 80 A. So `usual` names that option when the tariff names tell. It is a hint to preselect, not part
 of the total: the utility does not state it.
 
-A broken standard tariff is left out like any other. It costs the standard product, not the year.
+A broken standard tariff is left out like any other. It costs the basic supply, not the year.
 
 ## The open data has no mark "verified"
 
@@ -267,7 +259,7 @@ The VSE format uses Swiss local time. That is fine, because with an offset every
 exactly one instant: `2026-10-25T02:30:00+02:00` and `2026-10-25T02:30:00+01:00` are one hour apart.
 It also fits how the data is used: tariff days, invoices and price sheets follow the Swiss calendar.
 
-- Day prices: Swiss local time with mandatory offset (`tariffs/<year>/`, `tariffs/current/`, `products/`).
+- Day prices: Swiss local time with mandatory offset (`tariffs/<year>/`, `tariffs/current/`).
 - Time windows of the yearly file such as "07:00 to 20:00": wall-clock time without offset. High tariff starts at 07:00
   in summer and winter. Converting these to UTC would be wrong.
 

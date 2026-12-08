@@ -5,11 +5,13 @@ import { test } from "node:test";
 
 import { checkDay, readResponse, splitByDay, toQuarterHours, type ApiResponse } from "../engine/core/price-day.ts";
 import { matchesId, regionalFees } from "../engine/core/product-spec.ts";
-import { productTotal, regionalFeesOf } from "../engine/core/product-year.ts";
+import { productTotal, productYear, regionalFeesOf } from "../engine/core/product-year.ts";
 import { regionalFeeIssues, statesCap } from "../engine/core/regional-fees.ts";
-import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
+import { priceDayIssues } from "../engine/core/rules.ts";
 import { dayBounds, formatTimestamp, formatUtcZ, inUtc, inZurich, parseTimestamp } from "../engine/core/time.ts";
-import type { PriceDay, Tariff } from "../engine/core/types.ts";
+import type { PriceDay, Tariff, TariffDocument } from "../engine/core/types.ts";
+import { supplyProducts } from "../engine/core/basic-supply.ts";
+import { composeDay } from "../engine/core/compose.ts";
 import { build } from "../engine/build.ts";
 import { main as fetchMain } from "../engine/fetch.ts";
 import { http, HttpError } from "../engine/lib/http.ts";
@@ -281,6 +283,12 @@ function productRepo(): string {
   return root;
 }
 
+/** What a consumer makes of the published yearly file: a product with its total. */
+function consumed(root: string, id: string): Obj {
+  const document = readJsonFile(path.join(root, "data/tariffs/2026.json")) as TariffDocument;
+  return JSON.parse(JSON.stringify(productYear(supplyProducts(document).find((p) => p.id === id)!, document.tariffs)));
+}
+
 const PRODUCT = {
   id: "erneuerbar-400d", name: "Energie Erneuerbar + Netz 400D",
   components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400d-ne7", metering: "metering-messung-ne7" },
@@ -303,9 +311,11 @@ test("a product day has every component per quarter hour", () => {
   writeJsonFile(stored(root, "2026-07-02"), makeDay("2026-07-02", { minutes: 60 }));
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [PRODUCT] });
   assert.equal(build(root), 0);
-  const file = path.join(root, "data/products/erneuerbar-400d/2026/2026-07-02.json");
-  const doc = readJsonFile(file);
-  assert.deepEqual(priceDayIssues("2026-07-02.json", doc as PriceDay), []);
+  const document = readJsonFile(path.join(root, "data/tariffs/2026.json")) as TariffDocument;
+  assert.deepEqual(document.products.map((p) => p.id), ["erneuerbar-400d"]);
+  const day = readJsonFile(published(root, "2026-07-02")) as PriceDay;
+  assert.deepEqual(priceDayIssues("2026-07-02.json", day), []);
+  const doc = composeDay("2026-07-02", document.products[0], new Map(document.tariffs.map((t) => [t.id, t])), new Map([[GRID, day.prices]]));
   assert.equal(doc.prices.length, 96);
   assert.deepEqual(doc.prices[0], {
     start_timestamp: "2026-07-02T00:00:00+02:00",
@@ -317,22 +327,19 @@ test("a product day has every component per quarter hour", () => {
     metering: [{ unit: "CHF_m", value: 5 }],
     integrated: [{ unit: "CHF_kWh", value: 0.2 }],
   });
-  assert.equal(doc._meta.complete, true);
-  assert.ok(existsSync(path.join(root, "data/products/erneuerbar-400d/latest.json")));
-  const index = readJsonFile(path.join(root, "data/index.json"));
-  assert.deepEqual(index.products.map((p: Obj) => p.id), ["erneuerbar-400d"]);
 });
 
-test("a day whose stored response is deleted disappears from prices and products", () => {
+test("a day whose stored response is deleted disappears, and so do the product files of older versions", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   writeJsonFile(stored(root, "2026-07-02"), makeDay("2026-07-02"));
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [PRODUCT] });
   build(root);
   rmSync(stored(root, "2026-07-02"));
+  writeJsonFile(path.join(root, "data/products/standard/2026.json"), {});
   build(root);
   assert.ok(!existsSync(published(root, "2026-07-02")));
-  assert.ok(!existsSync(path.join(root, "data/products/erneuerbar-400d/2026/2026-07-02.json")));
+  assert.ok(!existsSync(path.join(root, "data/products")));
 });
 
 test("checks.json lists incomplete days", () => {
@@ -372,9 +379,7 @@ test("a product year has every component and the total per window", () => {
     }],
   });
   assert.equal(build(root), 0);
-  const doc = readJsonFile(path.join(root, "data/products/erneuerbar-400st/2026.json"));
-  assert.deepEqual(schemaIssues(doc, "product"), []);
-  assert.equal(doc.default, true);
+  const doc = consumed(root, "standard");
   assert.deepEqual(doc.missing, []);
   assert.deepEqual(Object.keys(doc.components), ["electricity", "grid", "metering"]);
   // Every regional fee tariff of the voltage level, apart from the total: one entry per tariff and location.
@@ -396,9 +401,6 @@ test("a product year has every component and the total per window", () => {
       electricity: [{ unit: "CHF_kWh", value: 0.09 }], grid: [{ unit: "CHF_kWh", value: 0.1 }], total: [{ unit: "CHF_kWh", value: 0.19 }] },
   ]);
   assert.deepEqual(doc.total.dynamic, []);
-  assert.equal(doc._meta.days, null);
-  const index = readJsonFile(path.join(root, "data/index.json"));
-  assert.deepEqual(index.products[0].default, [2026]);
   const checks = readJsonFile(path.join(root, "data/checks.json"));
   assert.ok(!checks.tariffs[0].issues.some((i: Obj) => i.code === "no_default_product"));
 });
@@ -452,18 +454,14 @@ test("metering options and the fees by canton and municipality are listed next t
       electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7",
       metering: { tariff: "metering-messung-ne7", options: ["metering-messung-wandler-ne7"], howToFind: "On the meter" },
     },
-    regionalFees: { sourceUrl: "https://example.ch/tarife.pdf" },
   }] });
   assert.equal(build(root), 0);
-  const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
-  assert.deepEqual(schemaIssues(doc, "product"), []);
-  assert.deepEqual(doc.components.metering.options, [{ id: "metering-messung-wandler-ne7", tariffName: "Messung Wandler", comment: "ohne MwSt.",
-    fixed: [{ unit: "CHF_m", value: 25 }] }]);
-  assert.equal(doc.components.metering.basis, "suggested");
-  assert.ok(!("status" in doc));
+  const doc = consumed(root, "standard");
+  // The metering tariff of the curation is the hint, every metering tariff a choice.
+  assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.id, o.fixed[0].value]), [["metering-messung-ne7", 5], ["metering-messung-wandler-ne7", 25]]);
+  assert.deepEqual([doc.components.metering.basis, doc.components.metering.usual], ["choice", "metering-messung-ne7"]);
   // The total has no regional fees: they depend on the location.
   assert.ok(doc.total.windows.every((w: Obj) => !("regional_fees" in w)));
-  assert.equal(doc.regionalFees.sourceUrl, "https://example.ch/tarife.pdf");
   // Every regional fee tariff of the voltage level, the one for second meters too: nothing is left out.
   assert.deepEqual(doc.regionalFees.tariffs, ["regional-fees-abgaben-ne7", "regional-fees-gemeindeabgabe-ne7", "regional-fees-abgabe-zweitzahler-ne7"]);
   assert.deepEqual(doc.regionalFees.cantons.map((c: Obj) => [c.canton, c.entries.map((e: Obj) => e.energy[0].value)]), [["ZH", [0.0016]]]);
@@ -483,9 +481,8 @@ test("with several metering tariffs the automatic standard product leaves the ch
   writeJsonFile(path.join(root, "curation/2026.source.json"), source);
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026 });
   assert.equal(build(root), 0);
-  const doc = readJsonFile(path.join(root, "data/products/standard/2026.json"));
-  assert.deepEqual(schemaIssues(doc, "product"), []);
-  assert.deepEqual([doc.default, doc.missing, doc.components.metering.basis, doc.components.metering.tariff], [true, ["metering"], "choice", undefined]);
+  const doc = consumed(root, "standard");
+  assert.deepEqual([doc.missing, doc.components.metering.basis, doc.components.metering.tariff], [["metering"], "choice", undefined]);
   assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.tariffName, o.fixed[0].value]), [["Messung direkt", 5], ["Messung Wandler", 25]]);
   // A hint which one is usual, but not in the total.
   assert.equal(doc.components.metering.usual, doc.components.metering.options[0].id);

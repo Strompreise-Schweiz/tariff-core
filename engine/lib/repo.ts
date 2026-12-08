@@ -52,9 +52,6 @@ export function inHub(root: string): boolean {
  *     tariffs/<year>.json, current.json         yearly file, repaired and corrected
  *     tariffs/<year>/<tariff>/<date>.json       day prices of a dynamic tariff of <year>.json, corrected
  *     tariffs/current/<tariff>.json             today and tomorrow of a dynamic tariff
- *     products/<id>/<year>.json                 what a customer pays: every component and the total
- *     products/<id>/<year>/<date>.json          a product with a dynamic tariff: every component per quarter hour
- *     products/<id>/latest.json                 today and tomorrow of such a product
  *     checks.json                               what is wrong with all of the above
  */
 export const paths = {
@@ -66,8 +63,6 @@ export const paths = {
   tariffDays: (root: string, year: number | string, tariff: string) => path.join(root, "data", "tariffs", String(year), tariff),
   tariffDay: (root: string, tariff: string, day: string) => path.join(root, "data", "tariffs", day.slice(0, 4), tariff, `${day}.json`),
   tariffLatest: (root: string, tariff: string) => path.join(root, "data", "tariffs", "current", `${tariff}.json`),
-  products: (root: string, id: string) => path.join(root, "data", "products", id),
-  productYear: (root: string, id: string, year: number) => path.join(root, "data", "products", id, `${year}.json`),
   checks: (root: string) => path.join(root, "data", "checks.json"),
 };
 

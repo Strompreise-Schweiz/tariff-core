@@ -4,28 +4,26 @@ import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import { withBasicSupply } from "./core/basic-supply.ts";
-import { composeDay } from "./core/compose.ts";
 import { applyCuration, assignIds } from "./core/curation.ts";
 import { excludeBrokenTariffs } from "./core/exclusion.ts";
 import { compareText, deepEqual, toJson } from "./core/json.ts";
 import { checkDay, correctDay, toQuarterHours } from "./core/price-day.ts";
 import { withOwner } from "./core/issues.ts";
 import { withStandardProduct } from "./core/products.ts";
-import { productYear, type ProductYear } from "./core/product-year.ts";
 import { resolveProducts } from "./core/product-spec.ts";
 import { applyWaivers, documentIssues } from "./core/rules.ts";
 import { repairTariffFile, type RepairedDocument } from "./core/tariff-file.ts";
 import { addDays, zurichDate } from "./core/time.ts";
 import type {
-  Curation, Issue, PriceDay, PriceInterval, PriceSource, Product, ProductDocument, Repair, SourceConfig, SourceRef, Tariff, TariffDocument,
+  Curation, Issue, PriceDay, PriceSource, Repair, SourceConfig, SourceRef, Tariff, TariffDocument,
 } from "./core/types.ts";
 import engine from "../package.json" with { type: "json" };
 import { emptyChecks, writeChecks, type Checks, type IncompleteDay } from "./lib/checks.ts";
 import { annotate, NO_UTILITY, parseCli, report } from "./lib/cli.ts";
 import { checkBytes, checkDayFormats } from "./lib/conformance.ts";
-import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, utf16Text, writeFile, writeJson, writeReadableJson } from "./lib/files.ts";
-import { datesIn, dayPath, daysIn, loadConfig, now, paths, rawUrl, SCHEMA_BASE, siteUrl, utilityRoots } from "./lib/repo.ts";
-import { writeIndex, type IndexedProduct } from "./lib/site-index.ts";
+import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, utf16Text, writeFile, writeJson } from "./lib/files.ts";
+import { dayPath, daysIn, loadConfig, now, paths, SCHEMA_BASE, siteUrl, utilityRoots } from "./lib/repo.ts";
+import { writeIndex } from "./lib/site-index.ts";
 import { storedDay } from "./lib/stored.ts";
 
 const USAGE = `
@@ -42,9 +40,6 @@ Usage, from the root of an org repo, or of the hub repo for every utility in it:
                              -> data/tariffs/<year>/<tariff>/<date>.json for each dynamic tariff
                                 of <year>.json whose prices.dynamic.url is this API
                              -> data/tariffs/current/<tariff>.json
-    products of curation     -> data/products/<id>/<year>.json (every component and the total)
-                             -> data/products/<id>/<year>/<date>.json, latest.json
-                                (products with a dynamic tariff: every component per quarter hour)
     everything               -> data/checks.json, data/badges/, data/index.json
 
 A year with errors is not published: the previous file stays online and checks.json says why.
@@ -72,13 +67,8 @@ export function sameUrl(a: string, b: string): boolean {
 }
 
 class Output {
-  /** Every day file and product file that this run keeps. The rest is removed. */
+  /** Every day file that this run keeps. The rest is removed. */
   readonly kept = new Set<string>();
-
-  json(file: string, value: unknown): void {
-    this.kept.add(file);
-    if (!deepEqual(readJsonIfExists(file), value)) writeReadableJson(file, value);
-  }
 
   keep(file: string): void {
     this.kept.add(file);
@@ -90,15 +80,15 @@ class Output {
   }
 
   /**
-   * Remove what no source backs any more, such as a day whose source file was deleted. Below
-   * data/tariffs/ only the day files: the yearly files are written by buildTariffs.
+   * Remove the day files no source backs any more, such as a day whose source file was deleted. The
+   * yearly files are written by buildTariffs. data/products/ is from versions before 10.
    */
-  prune(root: string, kind: "tariffs" | "products"): void {
-    const dir = path.join(paths.data(root), kind);
+  prune(root: string): void {
+    const dir = paths.tariffs(root);
     for (const file of filesBelow(dir)) {
-      if (kind === "tariffs" && path.dirname(file) === dir) continue;
-      if (!this.kept.has(file)) rmSync(file);
+      if (path.dirname(file) !== dir && !this.kept.has(file)) rmSync(file);
     }
+    rmSync(path.join(paths.data(root), "products"), { recursive: true, force: true });
   }
 }
 
@@ -211,7 +201,7 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
     };
     // A tariff with an error of its own is left out and listed, so it does not block the rest of the year.
     const { document: remaining, excluded, issues } = excludeBrokenTariffs(built, checkYear);
-    // After the exclusion, so a broken tariff costs the standard product and not the year.
+    // After the exclusion, so a broken tariff costs the basic supply and not the year.
     const document = withBasicSupply(remaining);
     const yearErrors = report(issues, `${org.slug} ${year}`);
     for (const tariff of excluded) annotate("warning", `${org.slug} ${year}: left out ${tariff.id}: ${tariff.problems.join("; ")}`);
@@ -220,6 +210,7 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
     errors += yearErrors;
     checks.tariffs.push({
       year, published: yearErrors === 0, online: exists(output), repairs: collected.repairs, issues: withOwner(issues, document.tariffs), excluded,
+      ...(!yearErrors && document.basicSupply ? { basicSupply: document.basicSupply } : {}),
       ...(exists(output) ? { vse: checkBytes(readFileSync(output)) } : {}),
     });
     console.log(`[${org.slug}] tariffs ${year}: ${yearErrors ? `not published, ${yearErrors} errors` : `${document.tariffs.length} tariffs, ${document.products.length} products`}`);
@@ -348,121 +339,6 @@ function buildDays(root: string, org: SourceConfig, source: PriceSource, years: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Products
-
-/** Build data/products/<id>/ for each product of every published year. */
-function buildProducts(root: string, org: SourceConfig, years: Map<number, TariffDocument>, out: Output, checks: Checks, today: string): IndexedProduct[] {
-  const listed = new Map<string, IndexedProduct>();
-  const dynamicProducts = new Map<string, string>();
-  for (const [year, document] of years) {
-    const tariffs = new Map(document.tariffs.map((tariff) => [tariff.id, tariff]));
-    for (const product of document.products) {
-      const resolved = productYear(product, document.tariffs);
-      const { total, missing } = resolved;
-      const used = Object.values(resolved.components).map((c) => c.tariff).filter((t): t is Tariff => t !== undefined);
-      const dynamic = used.filter((t) => t.tariffForm === "dynamic");
-      const notes = new Set<string>(resolved.notes);
-      const dir = paths.products(root, product.id);
-      const incomplete: IncompleteDay[] = [];
-      let written = 0;
-      if (dynamic.length) {
-        const first = [`${year}-01-01`, ...used.map((t) => t.startDate)].sort(compareText).at(-1)!;
-        const last = [`${year}-12-31`, ...used.map((t) => t.endDate)].sort(compareText)[0];
-        const candidates = [...new Set(dynamic.flatMap((t) => datesIn(paths.tariffDays(root, year, t.id))))].sort(compareText)
-          .filter((day) => first <= day && day <= last);
-        for (const tariff of dynamic) if (!datesIn(paths.tariffDays(root, year, tariff.id)).length) notes.add(`${tariff.id}: no day prices`);
-        for (const day of candidates) {
-          const inputs = dynamic.map((tariff) => ({ tariffId: tariff.id, doc: readJsonIfExists<PriceDay>(paths.tariffDay(root, tariff.id, day)) }));
-          const missingDays = inputs.filter((input) => !input.doc).map((input) => input.tariffId);
-          if (missingDays.length) {
-            incomplete.push({ date: day, issues: [`no day prices of ${missingDays.join(", ")}`] });
-            continue;
-          }
-          const dayPrices = new Map<string, PriceInterval[]>(inputs.map((input) => [input.tariffId, input.doc!.prices]));
-          const composed = composeDay(day, product, tariffs, dayPrices);
-          composed.notes.forEach((note) => notes.add(note));
-          const partial = inputs.filter((input) => !input.doc!._meta.complete).map((input) => input.tariffId);
-          if (partial.length) incomplete.push({ date: day, issues: [`incomplete day prices of ${partial.join(", ")}`] });
-          out.day(dayPath(dir, day), toJson({
-            $schema: `${SCHEMA_BASE}/price-day/v1.schema.json`,
-            publication_timestamp: inputs.map((input) => input.doc!.publication_timestamp).filter((t): t is string => Boolean(t)).sort(compareText).at(-1) ?? null,
-            _meta: productDayMeta(product, year, day, partial.length === 0, composed.notes),
-            prices: composed.prices,
-          }));
-          written += 1;
-        }
-        dynamicProducts.set(product.id, product.name);
-      }
-      const days = dynamic.length
-        ? { latest: siteUrl(org.slug, `products/${product.id}/latest.json`), archive: rawUrl(root, org.slug, `data/products/${product.id}/{year}/{date}.json`) }
-        : null;
-      out.json(paths.productYear(root, product.id, year), productDocument(document, product, year, resolved, days, [...notes].sort(compareText)));
-      const entry = listed.get(product.id) ?? { id: product.id, name: product.name, default: [], years: [], dynamic: false };
-      entry.name = product.name;
-      entry.years.push(year);
-      if (product.default) entry.default.push(year);
-      entry.dynamic ||= dynamic.length > 0;
-      listed.set(product.id, entry);
-      checks.products.push({
-        id: product.id, year, default: product.default === true, missing,
-        dynamic: total.dynamic, days: written, incomplete, notes: [...notes].sort(compareText),
-      });
-      console.log(`[${org.slug}] product ${product.id} ${year}${product.default ? " (default)" : ""}${dynamic.length ? `: ${written} days` : ""}`);
-    }
-  }
-  for (const [id, name] of dynamicProducts) {
-    const dir = paths.products(root, id);
-    writeLatest(out, path.join(dir, "latest.json"), (date) => dayPath(dir, date), today, { product: id, name, license: org.data_license ?? null });
-  }
-  return [...listed.values()];
-}
-
-function productDocument(document: TariffDocument, product: Product, year: number, resolved: ProductYear,
-  days: ProductDocument["_meta"]["days"], notes: string[]): ProductDocument {
-  return toJson({
-    $schema: `${SCHEMA_BASE}/product/v1.schema.json`,
-    id: product.id,
-    name: product.name,
-    year,
-    default: product.default === true,
-    selection: product.selection,
-    note: product.note,
-    sourceUrl: product.sourceUrl,
-    dsoName: document.dsoName,
-    dsoNumber: document.dsoNumber,
-    pricesExcludeVat: true,
-    total: resolved.total,
-    missing: resolved.missing,
-    regionalFees: resolved.regionalFees,
-    components: resolved.components,
-    _meta: {
-      schemaVersion: SCHEMA_VERSION,
-      vseVersion: WRITTEN_VSE_VERSION,
-      generator: GENERATOR,
-      tariffs: `tariffs/${year}.json`,
-      days,
-      notes,
-    },
-  });
-}
-
-function productDayMeta(product: Product, year: number, day: string, complete: boolean, notes: string[]) {
-  return {
-    product: product.id,
-    name: product.name,
-    default: product.default === true,
-    date: day,
-    complete,
-    components: Object.fromEntries(Object.entries(product.components).filter(([, c]) => c.tariff).map(([slot, c]) => [slot, c.tariff])),
-    tariffs: `tariffs/${year}.json`,
-    year: `products/${product.id}/${year}.json`,
-    notes,
-    pricesExcludeVat: true,
-    integrated: "sum of the prices per kWh of electricity and grid; add the regional fees of your location from the product year",
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
 
 /** Build one utility. Returns the number of errors. */
 export function build(root: string): number {
@@ -480,11 +356,9 @@ export function build(root: string): number {
     writeLatest(out, paths.tariffLatest(root, id), (date) => paths.tariffDay(root, id, date), today,
       { tariff: id, name: tariff.tariffName, license: org.data_license ?? null });
   }
-  out.prune(root, "tariffs"); // before the products, which read the day files of the tariffs
-  const products = buildProducts(root, org, years, out, checks, today);
-  out.prune(root, "products");
+  out.prune(root);
   writeChecks(root, checks);
-  writeIndex(root, org, years, products);
+  writeIndex(root, org, years);
   return errors;
 }
 

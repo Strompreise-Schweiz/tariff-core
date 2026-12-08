@@ -8,7 +8,7 @@
  *   unit the API does not send: EKZ sends the monthly base in the API, so it is not counted twice.
  * - Units are written as in HDN 7.4: CHF_kWh, CHF_m, and for power CHF_kW_m or CHF_kW_y.
  * - integrated is the sum of the prices per kWh of electricity and grid, as in HDN.
- * - Regional fees are not in a day: they depend on the location. The product year lists them by
+ * - Regional fees are not in a day: they depend on the location. productYear lists them by
  *   canton and municipality, a fixed amount per kWh or month to add to each quarter hour.
  */
 import { compareText } from "./json.ts";

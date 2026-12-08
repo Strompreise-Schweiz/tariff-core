@@ -77,11 +77,12 @@ test("basicSupply names the tariffs and who says so", () => {
   assert.deepEqual(supplyProducts(withBasicSupply(unmarked)), []);
 });
 
-test("the product of a website comes from basicSupply alone, and equals the published one", () => {
+test("the product of a website comes from basicSupply alone", () => {
   const published = withBasicSupply(document());
-  const [product, ...others] = supplyProducts({ ...published, products: [] });
+  const [product, ...others] = supplyProducts(published);
   assert.deepEqual(others, []);
-  assert.deepEqual(product, published.products[0]);
+  assert.deepEqual(published.products, []);
+  assert.deepEqual([product.id, product.components.electricity?.tariff, product.components.grid?.tariff], ["standard", "electricity-energie", "grid-netz-ne7"]);
   const { regionalFees } = productYear(product, published.tariffs);
   assert.deepEqual(regionalFees.cantons[0].entries.map((e) => [e.name, e.optional ?? false]), [["Konzession NE7", false], ["Konzession NE5", true]]
     .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));

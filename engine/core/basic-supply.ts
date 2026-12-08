@@ -6,7 +6,6 @@
  */
 import { compareText } from "./json.ts";
 import { usualMetering } from "./metering.ts";
-import { withStandardProduct } from "./products.ts";
 import { candidates, fitsLevel, matchesId, resolveProducts } from "./product-spec.ts";
 import type { BasicSupply, Product, RegionalTax, Tariff, TariffDocument } from "./types.ts";
 
@@ -147,11 +146,11 @@ function withUsualFees(product: Product, tariffs: Tariff[]): Product {
   return { ...product, regionalFees: { ...product.regionalFees, usual } };
 }
 
-/** The document with basicSupply and the standard product, and with the usual fees of each product. */
+/** The document with basicSupply, and with the other products, such as dynamic ones, and their usual fees. */
 export function withBasicSupply(document: TariffDocument): TariffDocument {
   const supply = basicSupply(document.tariffs, document.products.find((p) => p.default));
-  const { tariffs, products, ...rest } = withStandardProduct(document);
-  return { ...rest, ...(supply ? { basicSupply: supply } : {}), tariffs, products: products.map((p) => withUsualFees(p, tariffs)) };
+  const { tariffs, products, ...rest } = document;
+  return { ...rest, ...(supply ? { basicSupply: supply } : {}), tariffs, products: products.filter((p) => !p.default).map((p) => withUsualFees(p, tariffs)) };
 }
 
 /**
