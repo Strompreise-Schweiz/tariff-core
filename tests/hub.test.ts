@@ -132,7 +132,7 @@ test("the site of an org repo serves the day files of the current year only", ()
   const root = tempDir();
   writeJsonFile(path.join(root, "config/source.json"), { slug: "ekz", name: "EKZ", prices: [], tariffs: [] });
   for (const relative of ["tariffs/2026/grid-d/2026-12-31.json", "tariffs/2027/grid-d/2027-01-05.json",
-    "sources/days/grid-d/2026/2026-12-31.json", "products/p/2026/2026-08-25.json", "products/p/2026.json",
+    "sources/days/grid-d/2026/2026-12-31.json", 
     "tariffs/current/grid-d.json", "tariffs/2026.json", "index.json"]) {
     writeJsonFile(path.join(root, "data", relative), {});
   }
@@ -140,7 +140,7 @@ test("the site of an org repo serves the day files of the current year only", ()
   const site = path.join(root, "_site");
   const served = readdirSync(site, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile()).map((e) => path.relative(site, path.join(e.parentPath, e.name))).sort();
-  assert.deepEqual(served, ["index.json", "products/p/2026.json", "tariffs/2026.json", "tariffs/2027/grid-d/2027-01-05.json", "tariffs/current/grid-d.json"]);
+  assert.deepEqual(served, ["index.json", "tariffs/2026.json", "tariffs/2027/grid-d/2027-01-05.json", "tariffs/current/grid-d.json"]);
 });
 
 test("the hub site has the status page, and each utility a checks.json", () => {

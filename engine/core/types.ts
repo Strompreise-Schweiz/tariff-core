@@ -311,7 +311,7 @@ export interface DayCheck {
   day_length_hours: number;
 }
 
-/** data/tariffs/<year>/<id>/..., tariffs/current/ and data/products/<id>/<year>/...: HDN format with _meta. */
+/** data/tariffs/<year>/<id>/... and tariffs/current/: HDN format with _meta. */
 export interface PriceDay {
   $schema?: string;
   publication_timestamp: string | null;
@@ -401,36 +401,4 @@ export interface ProductTotal {
   windows: ProductWindow[];
   /** Components whose price per kWh changes every day. */
   dynamic: ProductSlot[];
-}
-
-/** data/products/<id>/<year>.json: what a customer pays in a year. */
-export interface ProductDocument {
-  $schema?: string;
-  id: string;
-  name: string;
-  year: number;
-  default: boolean;
-  selection?: Product["selection"];
-  note?: string;
-  sourceUrl?: string;
-  dsoName: string;
-  dsoNumber: number;
-  pricesExcludeVat: true;
-  total: ProductTotal;
-  /** Slots of electricity, grid and metering without a tariff in the total. */
-  missing: ProductSlot[];
-  /** Fees by canton and municipality, not in the total. */
-  regionalFees: RegionalFees;
-  /** The tariffs of the product, as in tariffs/<year>.json, with where each choice comes from. */
-  components: ProductComponents;
-  _meta: {
-    schemaVersion: string;
-    vseVersion: string;
-    generator: { name: string; version: string; url: string };
-    /** The yearly file the components come from. */
-    tariffs: string;
-    /** Day prices of a product with a dynamic component, else null. */
-    days: { latest: string; archive: string } | null;
-    notes: string[];
-  };
 }

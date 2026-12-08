@@ -13,10 +13,9 @@ from `curation/`, offline:
 
 - `data/tariffs/<year>.json`: all tariffs, repaired and corrected. The day prices of a dynamic tariff
   are an addition to it, in `data/tariffs/<year>/<tariff>/<date>.json` and `tariffs/current/<tariff>.json`.
-- `data/products/<id>/<year>.json`: what a customer pays, every component and the total, plus the
-  regional fees by canton and municipality, which depend on the location and are not in the total.
-  One product per year has `"default": true`, the standard product of a household. Products with a
-  dynamic tariff also have day files in `data/products/<id>/<year>/`.
+- `basicSupply` in it names the tariffs of a household in the basic supply, ids only. Nothing published is
+  summed: `supplyProducts`, `productYear` and `composeDay` in `engine/core/` make a price from it.
+  `products` in it holds the other products of the curation, such as dynamic ones.
 
 ## Repos
 
@@ -38,7 +37,7 @@ The workspace folder holds all repos side by side:
 - Never edit `data/**` by hand, it is generated (except `data/supplier.json` and the logo in the hub).
   To fix data, change `curation/<year>.json`.
 - Never invent tariff values. Mark what is missing or incomplete.
-- The standard product comes from `standardBasegroup` in the file of the utility. A new issue code
+- The basic supply comes from `standardBasegroup` in the file of the utility. A new issue code
   needs an owner in `engine/core/issues.ts`: `utility`, `project` or `none`.
 
 ## Domain rules

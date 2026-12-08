@@ -28,7 +28,7 @@
    - The tariff really is that way: add it to `acceptIssues` with a reason.
 
    After a change to `curation/`, `build.ts` alone is enough.
-6. The standard product needs no work: `build.ts` makes it if the utility marks one electricity and one
+6. `basicSupply` needs no work: `build.ts` writes it if the utility marks one electricity and one
    grid tariff with `standardBasegroup`. If not, `checks.json` has an issue for the utility. For other
    products, take the proposals, check them against the price sheet, and add them to
    `curation/<year>.json` with `sourceUrl`:
@@ -37,13 +37,12 @@
    node ../tariff-core/engine/suggest-products.ts 2026
    ```
 
-   In the hub, run it from `utilities/<slug>/`. Each product gets `data/products/<id>/<year>.json` with
-   every component and the total.
+   In the hub, run it from `utilities/<slug>/`. They are published in
+   `products` of the yearly file.
 7. For dynamic tariffs, the URL is in `prices.dynamic.url` of the yearly file. Add an entry per tariff
    under `prices` in `config/source.json`, with exactly that `url`: that is how the tariff finds its day
    prices. Then start "Update prices" by hand under Actions. The days are published under the tariff in
-   `data/tariffs/<year>/<tariff>/`, and a product with a dynamic tariff gets a day file per day in
-   `data/products/<id>/<year>/`. A utility in the hub that gets day prices moves to an own repo
+   `data/tariffs/<year>/<tariff>/`. A utility in the hub that gets day prices moves to an own repo
    first: remove its hub folder, create the repo with the same name and add it to `repositories.json`.
    Its URLs on the own domain stay the same.
 8. Show the VSE conformance badges: in the hub, add a row to the table in its README; in an own repo,

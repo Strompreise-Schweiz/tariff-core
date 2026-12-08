@@ -1,7 +1,7 @@
 /**
  * data/checks.json: everything that is wrong with the data of a utility, in one place. The files of
  * the utility against the VSE definitions, each year of the yearly file with its issues, each day
- * price API with the tariffs it serves and its incomplete days, and each product with what it lacks.
+ * price API with the tariffs it serves and its incomplete days.
  * Also the badges for the README.
  *
  * Written without timestamps, so a run that finds nothing new changes nothing.
@@ -9,7 +9,7 @@
 import path from "node:path";
 
 import { deepEqual } from "../core/json.ts";
-import type { ExcludedTariff, Issue, Repair } from "../core/types.ts";
+import type { BasicSupply, ExcludedTariff, Issue, Repair } from "../core/types.ts";
 import { VSE_VERSIONS } from "../core/vse.ts";
 import { badge, DAY_FORMATS, dayFormatUrl, definitionUrl, type DayFormatResults, type VseResults } from "./conformance.ts";
 import { readJsonIfExists, writeJson } from "./files.ts";
@@ -45,6 +45,8 @@ export interface Checks {
     issues: Issue[];
     /** Tariffs of the source left out because of errors of their own. */
     excluded: ExcludedTariff[];
+    /** Which tariffs a household has, as in the yearly file. */
+    basicSupply?: BasicSupply;
     vse?: VseResults;
   }[];
   /** Per day price API: the dynamic tariffs it serves as <year>/<tariff>, and its days. */
@@ -57,17 +59,6 @@ export interface Checks {
     notes: string[];
     /** Stored days of a year whose yearly file has no tariff with this API. Not published. */
     withoutTariff: string[];
-  }[];
-  products: {
-    id: string;
-    year: number;
-    default: boolean;
-    /** Slots of electricity, grid and metering without a tariff. */
-    missing: string[];
-    dynamic: string[];
-    days: number;
-    incomplete: IncompleteDay[];
-    notes: string[];
   }[];
 }
 
@@ -83,7 +74,6 @@ export function emptyChecks(utility: string, slug: string): Checks {
     sources: { tariffs: [], days: [] },
     tariffs: [],
     days: [],
-    products: [],
   };
 }
 

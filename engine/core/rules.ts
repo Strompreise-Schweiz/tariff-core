@@ -159,7 +159,7 @@ export function documentIssues(document: TariffDocument, year: number, vseId?: s
   const defaults = document.products.filter((product) => product.default === true);
   if (defaults.length > 1) {
     issues.push(issue("error", "several_default_products", `${defaults.map((p) => p.id).join(", ")} are all marked default, a year has one`));
-  } else if (!defaults.length && document.tariffs.length) {
+  } else if (!defaults.length && document.tariffs.length && !(document.basicSupply?.electricity && document.basicSupply.grid)) {
     issues.push(issue("warning", "no_default_product", "no product is marked default: which product does a household get without choosing?"));
   }
   for (const product of document.products) {
