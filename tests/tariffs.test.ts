@@ -5,11 +5,10 @@ import { test } from "node:test";
 
 import { applyCuration, assignIds } from "../engine/core/curation.ts";
 import { repairTariffFile } from "../engine/core/tariff-file.ts";
-import { suggestProducts as suggest, withStandardProduct } from "../engine/core/products.ts";
+import { customerGroups } from "../engine/core/customer-groups.ts";
 import { usualMetering } from "../engine/core/metering.ts";
 import { coverageProblems, documentIssues } from "../engine/core/rules.ts";
-import { resolveProducts } from "../engine/core/product-spec.ts";
-import type { CuratedProduct, Issue, Tariff, TariffDocument, TimePrice } from "../engine/core/types.ts";
+import type { Issue, Tariff, TariffDocument, TimePrice } from "../engine/core/types.ts";
 import { build as buildUtility } from "../engine/build.ts";
 import { parseJson, utf16Text } from "../engine/lib/files.ts";
 import { ekzLike, price, readJsonFile, setNow, tempDir, writeJsonFile, type Obj } from "./helpers.ts";
@@ -41,7 +40,7 @@ function build(raw: Obj, curation: Obj = {}, year = 2026): [Obj, Issue[]] {
   assert.deepEqual(problems, []);
   const { tariffs, applied, issues } = applyCuration(repaired.tariffs, curation);
   const document = {
-    dsoName: repaired.dsoName, dsoNumber: repaired.dsoNumber, tariffs: assignIds(tariffs), products: curation.products ?? [],
+    dsoName: repaired.dsoName, dsoNumber: repaired.dsoNumber, tariffs: assignIds(tariffs), customerGroups: [],
     _meta: { schemaVersion: "2.0", vseVersion: "1.0.1", generator: { name: "t", version: "0", url: "https://x.example" }, year, pricesExcludeVat: true, source: [], repairs, corrections: applied },
   } as TariffDocument;
   return [document, [...issues, ...documentIssues(document, year)]];
@@ -220,43 +219,19 @@ test("ids are stable", () => {
   assert.deepEqual(build(raw)[0].tariffs.slice(-2).map((t: Obj) => t.id), HASHED_IDS);
 });
 
-test("suggestions pair static and dynamic correctly", () => {
+test("a customer group names only tariffs of the file, each of its type", () => {
   const [document] = build(ekzLike());
-  assert.deepEqual(new Set(suggest(document as TariffDocument).map((p) => p.name)),
-    new Set(["Energie Erneuerbar + Netz 400ST", "Energie Erneuerbar + Netz 400F", "Energie Dynamisch + Netz 400D"]));
-});
-
-test("product rules", () => {
-  const [document] = build(ekzLike());
-  const ids = Object.fromEntries(document.tariffs.filter((t: Obj) => t.customerVoltageLevel === 7).map((t: Obj) => [t.tariffName, t.id]));
-  const resolved = resolveProducts([{ id: "p", name: "P", components: { electricity: { tariff: ids["Netz 400ST"], basis: "curated" }, grid: "missing" } }], document.tariffs);
-  document.products = resolved.products;
-  const found = codes(errors([...resolved.issues, ...documentIssues(document as TariffDocument, 2026)]));
-  for (const code of ["product_wrong_slot", "product_unknown_tariff", "curated_without_source"]) assert.ok(found.has(code), code);
-});
-
-test("each component says where its choice comes from", () => {
-  const raw = ekzLike();
-  for (const tariff of raw.tariffs) tariff.standardBasegroup = ["Energie Erneuerbar", "Netz 400ST"].includes(tariff.tariffName);
-  const [document] = build(raw);
-  const ids = Object.fromEntries(document.tariffs.filter((t: Obj) => t.customerVoltageLevel === 7).map((t: Obj) => [t.tariffName, t.id]));
-  const curated = { id: "standard", name: "Standard", default: true, components: {
-    electricity: ids["Energie Erneuerbar"], grid: ids["Netz 400ST"], metering: ids["Messung"],
-  } };
-  const { products, issues } = resolveProducts([curated], document.tariffs);
-  assert.deepEqual(issues, []);
-  assert.deepEqual(Object.fromEntries(Object.entries(products[0].components).map(([slot, c]) => [slot, c.basis])),
-    { electricity: "standardBasegroup", grid: "standardBasegroup", metering: "only" });
-  assert.deepEqual(products[0].regionalFees, { tariffs: [ids["Abgaben"]] });
-  // With a second metering tariff at the same level, the choice is no longer given: it is a suggestion.
-  const second = { ...structuredClone(document.tariffs.find((t: Obj) => t.id === ids["Messung"])), id: "metering-wandler-ne7", tariffName: "Wandler" };
-  const open = resolveProducts([curated], [...document.tariffs, second]);
-  assert.equal(open.products[0].components.metering!.basis, "suggested");
-  // A person who checked it names the source.
-  const sourced = resolveProducts([{ ...curated, sourceUrl: "https://example.ch/preise.pdf" }], [...document.tariffs, second]);
-  assert.equal(sourced.products[0].components.metering!.basis, "curated");
-  const wrong = resolveProducts([{ ...curated, components: { ...curated.components, grid: { tariff: ids["Netz 400F"], basis: "standardBasegroup" as const } } }], document.tariffs);
-  assert.deepEqual(wrong.issues.map((i) => i.code), ["basis_not_standard"]);
+  const { issues } = customerGroups(document.tariffs, [
+    { id: "p", electricity: "grid-netz-400st-ne7", grid: "missing" },
+    { id: "p", grid: "grid-netz-400st-ne7", excludeRegionalFees: ["nothing"] },
+  ]);
+  assert.deepEqual(issues.map((i) => [i.code, i.params?.tariff]), [
+    ["customer_group_wrong_type", "grid-netz-400st-ne7"], ["customer_group_unknown_tariff", "missing"],
+    ["customer_group_duplicate", undefined], ["customer_group_unknown_tariff", "nothing"],
+  ]);
+  document.customerGroups = [{ id: "p", name: "P", basis: "curation", grid: "electricity-energie-erneuerbar-ne7", regionalFees: ["grid-netz-400st-ne7"] }];
+  assert.deepEqual(errors(documentIssues(document as TariffDocument, 2026)).map((i) => i.params?.tariff),
+    ["electricity-energie-erneuerbar-ne7", "grid-netz-400st-ne7"]);
 });
 
 /** ekzLike with the given tariffs marked as standard. */
@@ -266,16 +241,17 @@ function marked(...names: string[]): Obj {
   return raw;
 }
 
-test("the standard product is made from what the utility marks, and only from an unambiguous pair", () => {
-  const products = (raw: Obj) => withStandardProduct(build(raw)[0] as TariffDocument).products;
+test("the standard group is made from what the utility marks, and only from an unambiguous pair", () => {
+  const products = (raw: Obj) => customerGroups(build(raw)[0].tariffs).groups;
   const raw = marked("Energie Erneuerbar", "Netz 400ST");
   const [product, ...more] = products(raw);
-  assert.deepEqual([product.id, product.name, product.default, more.length], ["standard", "Energie Erneuerbar + Netz 400ST", true, 0]);
-  assert.deepEqual(Object.values(product.components).map((c) => c.basis), ["standardBasegroup", "standardBasegroup", "only"]);
-  // Several metering tariffs: none is in the total, the customer chooses. Both cost the same here, so the
-  // first is the hint.
+  assert.deepEqual(product, { id: "standard", name: "Energie Erneuerbar + Netz 400ST", basis: "standardBasegroup",
+    electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", metering: "metering-messung-ne7",
+    regionalFees: ["regional-fees-abgaben-ne7"], derived: ["metering", "regionalFees"] });
+  assert.equal(more.length, 0);
+  // Of several metering tariffs that cost the same, the first is the usual one.
   raw.tariffs.push({ ...structuredClone(raw.tariffs[5]), tariffName: "Messung Wandler" });
-  assert.deepEqual(products(raw)[0].components.metering, { basis: "choice", options: ["metering-messung-ne7", "metering-messung-wandler-ne7"], usual: "metering-messung-ne7" });
+  assert.equal(products(raw)[0].metering, "metering-messung-ne7");
   assert.deepEqual(products(marked("Energie Erneuerbar")), []);
   assert.deepEqual(products(marked("Energie Erneuerbar", "Netz 400ST", "Netz 400F")), []);
   const otherLevel = marked("Energie Erneuerbar", "Netz 400ST");
@@ -302,11 +278,17 @@ test("the usual metering tariff of a household is direct metering, if the names 
   assert.equal(usual(), undefined);
 });
 
-test("a curated default product replaces the automatic one", () => {
+test("the entry standard of the curation changes the automatic group, field by field", () => {
   const [document] = build(marked("Energie Erneuerbar", "Netz 400ST"));
-  const { products } = resolveProducts([{ id: "eigenes", name: "Eigenes", default: true,
-    components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400f-ne7" } }], document.tariffs);
-  assert.deepEqual(withStandardProduct({ ...document, products } as TariffDocument).products.map((p) => p.id), ["eigenes"]);
+  const { groups } = customerGroups(document.tariffs, [
+    { id: "standard", name: "Eigenes", grid: "grid-netz-400f-ne7", excludeRegionalFees: ["regional-fees-abgaben-ne7"] },
+    { id: "dynamisch", electricity: "electricity-energie-dynamisch-ne7", grid: "grid-netz-400d-ne7", selection: { kind: "cluster", value: "1" } },
+  ]);
+  assert.deepEqual(groups.map((g) => [g.id, g.name, g.basis, g.electricity, g.grid, g.regionalFees]), [
+    ["standard", "Eigenes", "curation", "electricity-energie-erneuerbar-ne7", "grid-netz-400f-ne7", undefined],
+    ["dynamisch", "Energie Dynamisch + Netz 400D", "curation", "electricity-energie-dynamisch-ne7", "grid-netz-400d-ne7", ["regional-fees-abgaben-ne7"]],
+  ]);
+  assert.deepEqual(groups[1].selection, { kind: "cluster", value: "1" });
 });
 
 function repo(source: Obj | string): string {
@@ -404,20 +386,6 @@ test("standardBasegroup is for electricity and grid only", () => {
   assert.deepEqual(flagged(["regional_fees"]), ["warning", "warning"]);
 });
 
-test("each cluster becomes its own product", () => {
-  const [document] = build(ekz2027Like());
-  const products = suggest(document as TariffDocument);
-  assert.deepEqual(new Set(products.map((p) => p.components.grid)), new Set([1, 2, 3, 4].map((n) => `grid-netz-400d-cluster-${n}-ne7`)));
-  assert.deepEqual(new Set(products.map((p) => p.components.electricity)), new Set(["electricity-energie-dynamisch"]));
-});
-
-test("a product selection is valid", () => {
-  const [document] = build(ekz2027Like());
-  const product: Obj = suggest(document as TariffDocument)[0];
-  product.selection = { kind: "grid-cluster", value: "1", howToFind: "Shown in myEKZ" };
-  document.products = resolveProducts([product as CuratedProduct], document.tariffs).products;
-  assert.deepEqual(errors(documentIssues(document as TariffDocument, 2026)), []);
-});
 
 test("a tariff with an error of its own is left out and the year is published", () => {
   // Shape of BKW 2026: a municipality number "#N/A", an Excel error in the export.
@@ -434,12 +402,12 @@ test("a tariff with an error of its own is left out and the year is published", 
   assert.equal(year.published, true);
 });
 
-test("a broken standard tariff costs the standard product, not the year", () => {
+test("a broken standard tariff costs the standard group, not the year", () => {
   const raw = marked("Energie Erneuerbar", "Netz 400ST");
   raw.tariffs[0].prices.energy[0].price = 13; // Rappen instead of francs
   const root = repo(raw);
   assert.equal(buildUtility(root), 0);
-  assert.deepEqual(readJsonFile(path.join(root, "data/tariffs/2026.json")).products, []);
+  assert.deepEqual(readJsonFile(path.join(root, "data/tariffs/2026.json")).customerGroups, []);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
   assert.deepEqual(year.excluded[0].issues, [{ code: "implausible_energy_price", params: { price: 13 } }]);
   // The utility does mark an electricity tariff.
@@ -460,20 +428,19 @@ test("checks.json says who has to act on an issue, with the values to translate 
   assert.ok(found("dynamic_without_prices").every(([owner]: string[]) => owner === "project"));
 });
 
-test("a left-out fee tariff is removed from the regional fees of a product", () => {
+test("a customer group that names a left-out tariff loses it, with a warning", () => {
   const raw = ekzLike();
   raw.tariffs[6].prices.municipalityTaxes[0].municipalityNumber = "#N/A";
   const root = repo(raw);
-  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
-    id: "p", name: "P",
-    components: { electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" },
-    regionalFees: { optional: ["regional-fees-abgaben-ne7"] },
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [{
+    id: "p", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", regionalFees: ["regional-fees-abgaben-ne7"],
   }] });
   assert.equal(buildUtility(root), 0);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
   assert.deepEqual(year.excluded.map((t: Obj) => t.id), ["regional-fees-abgaben-ne7"]);
+  assert.ok(year.issues.some((i: Obj) => i.code === "customer_group_tariff_left_out" && i.severity === "warning"));
   const doc = readJsonFile(path.join(root, "data/tariffs/2026.json"));
-  assert.deepEqual(doc.products[0].regionalFees, { tariffs: [] });
+  assert.equal(doc.customerGroups[0].regionalFees, undefined);
 });
 
 test("windows follow VSE 1.0.1: 23:59 ends the day, from is less than to", () => {
@@ -510,16 +477,6 @@ test("the file states its VSE version and engine, checks.json what the source fo
   // The source writes Su like EKZ, which only 1.0.1 allows.
   const vse = readJsonFile(path.join(root, "data/checks.json")).sources.tariffs[0].vse;
   assert.deepEqual([vse["1.0.0"].valid, vse["1.0.1"].valid], [false, true]);
-});
-
-test("the pair the utility marks as standard is suggested as the default product", () => {
-  const document = ekzLike();
-  for (const tariff of document.tariffs) tariff.standardBasegroup = ["Energie Erneuerbar", "Netz 400ST"].includes(tariff.tariffName);
-  const documented = { ...document, tariffs: assignIds(document.tariffs) };
-  const defaults = suggest(documented as TariffDocument).filter((p) => p.default);
-  assert.deepEqual(defaults.map((p) => [p.id, p.name]), [["standard", "Energie Erneuerbar + Netz 400ST"]]);
-  // Without an unambiguous pair there is no default.
-  assert.ok(!suggest({ ...ekzLike(), tariffs: assignIds(ekzLike().tariffs) } as TariffDocument).some((p) => p.default));
 });
 
 test("a gap of one minute between two windows is closed at the quarter hour", () => {

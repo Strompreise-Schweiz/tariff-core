@@ -5,7 +5,7 @@
  * No Node APIs: this module also runs in the browser, for example to check a file before upload.
  */
 import { checkDay } from "./price-day.ts";
-import { fitsLevel, productTariffIds } from "./product-spec.ts";
+import { fitsLevel } from "./customer-groups.ts";
 import { regionalFeeIssues } from "./regional-fees.ts";
 import { schemaIssues } from "./schemas.ts";
 import type { Issue, Month, PriceDay, Severity, SourceConfig, Tariff, TariffDocument, TimePrice, Waiver, Weekday } from "./types.ts";
@@ -156,22 +156,18 @@ export function documentIssues(document: TariffDocument, year: number, vseId?: s
     issues.push(issue("warning", "standard_tariffs_do_not_fit", `the standard electricity tariff is for level ${electricity.customerVoltageLevel}, the grid tariff for ${grid.customerVoltageLevel}`,
       undefined, { electricity: electricity.customerVoltageLevel!, grid: grid.customerVoltageLevel! }));
   }
-  const defaults = document.products.filter((product) => product.default === true);
-  if (defaults.length > 1) {
-    issues.push(issue("error", "several_default_products", `${defaults.map((p) => p.id).join(", ")} are all marked default, a year has one`));
-  } else if (!defaults.length && document.tariffs.length && !(document.basicSupply?.electricity && document.basicSupply.grid)) {
-    issues.push(issue("warning", "no_default_product", "no product is marked default: which product does a household get without choosing?"));
-  }
-  for (const product of document.products) {
-    const add = (code: string, message: string) => issues.push(issue("error", code, message, product.id));
-    const levels = new Set<number>();
-    for (const { slot, id, option } of productTariffIds(product)) {
-      const target = byId.get(id);
-      if (!target) add("product_unknown_tariff", `${slot} refers to ${id}`);
-      else if (target.tariffType !== slot) add("product_wrong_slot", `${slot} refers to a ${target.tariffType} tariff`);
-      if (!option && target?.customerVoltageLevel !== undefined) levels.add(target.customerVoltageLevel);
+  for (const group of document.customerGroups ?? []) {
+    for (const type of ["electricity", "grid", "metering"] as const) {
+      const id = group[type];
+      if (id !== undefined && byId.get(id)?.tariffType !== type) {
+        issues.push(issue("error", "customer_group_unknown_tariff", `customer group ${group.id}: ${type} ${id} is not a ${type} tariff of the file`,
+          undefined, { group: group.id, tariff: id }));
+      }
     }
-    if (levels.size > 1) add("product_mixed_voltage", `voltage levels ${[...levels].sort((a, b) => a - b).join(", ")}`);
+    for (const id of (group.regionalFees ?? []).filter((id) => byId.get(id)?.tariffType !== "regional_fees")) {
+      issues.push(issue("error", "customer_group_unknown_tariff", `customer group ${group.id}: ${id} is not a regional fee tariff of the file`,
+        undefined, { group: group.id, tariff: id }));
+    }
   }
   return issues;
 }
@@ -185,7 +181,7 @@ export function applyWaivers(issues: Issue[], waivers: Waiver[] = []): Issue[] {
 }
 
 /**
- * Issues of a day file or of a file with today and tomorrow, under tariffs/ or products/. fileName
+ * Issues of a day file or of a file with today and tomorrow, under tariffs/. fileName
  * is such as 2026-07-02.json for a day; any other name, such as latest.json, is not checked as a day.
  */
 export function priceDayIssues(fileName: string, document: PriceDay): Issue[] {

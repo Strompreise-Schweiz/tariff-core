@@ -54,7 +54,7 @@
       <thead>
         <tr>
           <th>Utility</th>
-          <th>Basic supply</th>
+          <th>Customer groups</th>
           <th>Yearly file</th>
           <th>File of the utility vs. VSE</th>
           <th>Files of this project vs. VSE</th>
@@ -65,7 +65,7 @@
     </table>
   </div>
   <ul class="legend">
-    <li><b>Basic supply:</b> which tariffs a household has without choosing anything, this year, as in <code>basicSupply</code> of <code>tariffs/&lt;year&gt;.json</code>. <code>utility</code>: marked by the utility with <code>standardBasegroup</code>. <code>project</code>: from this project, read from the names or the curation. Nothing is summed.</li>
+    <li><b>Customer groups:</b> which tariffs belong together this year, as in <code>customerGroups</code> of <code>tariffs/&lt;year&gt;.json</code>. <code>standard</code> is the basic supply of a household: <code>standardBasegroup</code> when the utility marks it, <code>curation</code> when a person chose the tariffs. Nothing is summed.</li>
     <li><b>Yearly file:</b> per year whether it is published, and the issues the checks found. A tariff with an error of its own is left out and listed with the reason in <code>checks.json</code>. Errors of the whole file block the year, and the previous file stays online.</li>
     <li><b>VSE:</b> whether a file follows the <a href="https://github.com/Strompreise-Schweiz/tariff-core/tree/main/schemas/vse">OpenAPI definitions of the VSE</a>, version 1.0.0 and 1.0.1. Information only, it does not block publication.</li>
     <li><b>Day prices:</b> per dynamic tariff the days of today and tomorrow and whether each is complete. Today should always be there, tomorrow from the evening on.</li>
@@ -140,14 +140,12 @@ function vseCell(slug, checks, part) {
 
 function supplyCell(checks) {
   if (!checks) return chip("none", "no checks yet");
-  const supply = checks.tariffs.find((y) => y.year === Number(today.slice(0, 4)))?.basicSupply ?? {};
-  return ["electricity", "grid", "metering", "regionalFees"].map((part) => {
-    const found = supply[part];
-    const ids = found ? found.tariffs ?? [found.tariff] : [];
-    return h("div", { class: "line" },
-      found ? chip("ok", `${part}: ${found.from}`) : chip("none", `${part}: not known`),
-      h("span", { class: "label" }, ids.length > 2 ? plural(ids.length, "tariff") : ids.join(", ")));
-  });
+  const groups = checks.tariffs.find((y) => y.year === Number(today.slice(0, 4)))?.customerGroups ?? [];
+  if (!groups.length) return chip("warn", "no standard group", "The utility marks no standard tariff, see no_standard_tariff in checks.json");
+  return groups.map((g) => h("div", { class: "line" },
+    chip(g.basis === "standardBasegroup" ? "ok" : "warn", `${g.id}: ${g.basis}`),
+    h("span", { class: "label" }, [g.electricity, g.grid].filter(Boolean).join(" + "),
+      g.regionalFees ? ` · ${plural(g.regionalFees.length, "fee tariff")}` : "")));
 }
 
 async function daysCell(slug, index) {

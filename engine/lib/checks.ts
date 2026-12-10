@@ -9,7 +9,7 @@
 import path from "node:path";
 
 import { deepEqual } from "../core/json.ts";
-import type { BasicSupply, ExcludedTariff, Issue, Repair } from "../core/types.ts";
+import type { CustomerGroup, ExcludedTariff, Issue, Repair } from "../core/types.ts";
 import { VSE_VERSIONS } from "../core/vse.ts";
 import { badge, DAY_FORMATS, dayFormatUrl, definitionUrl, type DayFormatResults, type VseResults } from "./conformance.ts";
 import { readJsonIfExists, writeJson } from "./files.ts";
@@ -45,8 +45,8 @@ export interface Checks {
     issues: Issue[];
     /** Tariffs of the source left out because of errors of their own. */
     excluded: ExcludedTariff[];
-    /** Which tariffs a household has, as in the yearly file. */
-    basicSupply?: BasicSupply;
+    /** As in the yearly file. */
+    customerGroups?: CustomerGroup[];
     vse?: VseResults;
   }[];
   /** Per day price API: the dynamic tariffs it serves as <year>/<tariff>, and its days. */

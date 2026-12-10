@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Strompreise-Schweiz/tariff-core/main/schemas/tariff-document/v1.schema.json",
   "title": "Yearly tariff document",
-  "description": "VSE TariffSubmission (OpenAPI 1.0.1) with additive fields: tariffs[].id, prices.dynamic.sourceUrl, basicSupply, products and _meta. A consumer of the VSE format can read this file unchanged.",
+  "description": "VSE TariffSubmission (OpenAPI 1.0.1) with additive fields: tariffs[].id, prices.dynamic.sourceUrl, customerGroups and _meta. A consumer of the VSE format can read this file unchanged.",
   "type": "object",
   "required": [
     "dsoName",
     "dsoNumber",
     "tariffs",
-    "products",
+    "customerGroups",
     "_meta"
   ],
   "properties": {
@@ -24,110 +24,17 @@
       "minimum": 10000000000,
       "maximum": 99999999999
     },
-    "basicSupply": {
-      "type": "object",
-      "description": "Additive. The tariffs a household in the basic supply has, by id. What is not known is absent, nothing is summed. from says who states it: the utility with standardBasegroup, or this project from the names or the curation.",
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "electricity": {
-          "type": "object",
-          "required": [
-            "tariff",
-            "from"
-          ],
-          "additionalProperties": false,
-          "description": "The standard electricity tariff.",
-          "properties": {
-            "tariff": {
-              "type": "string"
-            },
-            "from": {
-              "enum": [
-                "utility",
-                "project"
-              ]
-            }
-          }
-        },
-        "grid": {
-          "type": "object",
-          "required": [
-            "tariff",
-            "from"
-          ],
-          "additionalProperties": false,
-          "description": "The standard grid tariff.",
-          "properties": {
-            "tariff": {
-              "type": "string"
-            },
-            "from": {
-              "enum": [
-                "utility",
-                "project"
-              ]
-            }
-          }
-        },
-        "metering": {
-          "type": "object",
-          "required": [
-            "tariff",
-            "from"
-          ],
-          "additionalProperties": false,
-          "description": "The usual metering tariff. Which one applies depends on the connection.",
-          "properties": {
-            "tariff": {
-              "type": "string"
-            },
-            "from": {
-              "enum": [
-                "utility",
-                "project"
-              ]
-            }
-          }
-        },
-        "regionalFees": {
-          "type": "object",
-          "required": [
-            "tariffs",
-            "from"
-          ],
-          "additionalProperties": false,
-          "description": "Add up every entry these tariffs have for the canton and the municipality of the customer.",
-          "properties": {
-            "tariffs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1
-            },
-            "from": {
-              "enum": [
-                "utility",
-                "project"
-              ]
-            }
-          }
-        }
-      }
-    },
     "tariffs": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/Tariff"
       }
     },
-    "products": {
+    "customerGroups": {
       "type": "array",
+      "description": "Additive. Which tariffs belong together for a group of customers. Only ids, nothing is summed.",
       "items": {
-        "$ref": "#/$defs/Product"
+        "$ref": "#/$defs/CustomerGroup"
       }
     },
     "_meta": {
@@ -518,89 +425,62 @@
         }
       }
     },
-    "Product": {
+    "CustomerGroup": {
       "type": "object",
       "required": [
         "id",
         "name",
-        "components",
-        "regionalFees"
+        "basis"
       ],
+      "additionalProperties": false,
+      "description": "Which tariffs belong together for a group of customers, by id. Nothing is summed: a customer of the group pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton and municipality.",
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^[a-z0-9-]+$"
+          "pattern": "^[a-z0-9-]+$",
+          "description": "standard is the basic customer group of a household (standardBasegroup). Other groups come from the curation."
         },
         "name": {
           "type": "string",
           "minLength": 1
         },
-        "default": {
-          "type": "boolean",
-          "description": "The standard product of a household in the basic supply: what it gets without choosing anything. At most one per year."
-        },
-        "sourceUrl": {
-          "type": "string",
-          "format": "uri"
-        },
-        "note": {
-          "type": "string"
-        },
-        "components": {
-          "type": "object",
-          "required": [
-            "electricity",
-            "grid"
+        "basis": {
+          "enum": [
+            "standardBasegroup",
+            "curation"
           ],
-          "additionalProperties": false,
-          "properties": {
-            "electricity": {
-              "$ref": "#/$defs/ProductComponent"
-            },
-            "grid": {
-              "$ref": "#/$defs/ProductComponent"
-            },
-            "metering": {
-              "$ref": "#/$defs/ProductComponent"
-            }
-          }
+          "description": "standardBasegroup: the utility marks electricity and grid. curation: a person chose them, see sourceUrl and note."
+        },
+        "electricity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "grid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metering": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The usual metering tariff. Which one applies depends on the connection."
         },
         "regionalFees": {
-          "type": "object",
-          "required": [
-            "tariffs"
-          ],
-          "additionalProperties": false,
-          "description": "The regional fee tariffs of the voltage level, whose cantonal and municipal fees the product lists. They are not in the total, because they depend on where the customer lives.",
-          "properties": {
-            "tariffs": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "optional": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "The tariffs suggested as optional in the curation: a household in the basic supply usually does not pay them."
-            },
-            "sourceUrl": {
-              "type": "string",
-              "format": "uri"
-            },
-            "note": {
-              "type": "string"
-            },
-            "usual": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "The tariffs a household pays. Every other one is then optional."
-            }
-          }
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Add every entry these tariffs have for the canton and the municipality of the customer. An exact repetition counts once. A location with fees but none of these tariffs is unclear."
+        },
+        "derived": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "metering",
+              "regionalFees"
+            ]
+          },
+          "description": "Parts this project read from the names of the tariffs. Nobody stated them."
         },
         "selection": {
           "type": "object",
@@ -608,7 +488,7 @@
             "kind",
             "value"
           ],
-          "description": "Set when a customer must belong to a group to use this product, such as an EKZ grid cluster.",
+          "description": "How a customer finds out that the group applies, such as an EKZ grid cluster.",
           "properties": {
             "kind": {
               "type": "string"
@@ -620,49 +500,13 @@
               "type": "string"
             }
           }
-        }
-      }
-    },
-    "ProductComponent": {
-      "type": "object",
-      "required": [
-        "basis"
-      ],
-      "additionalProperties": false,
-      "description": "One component of a product: the tariff in the total, where the choice comes from, and the options a customer may have instead.",
-      "properties": {
-        "tariff": {
-          "type": "string",
-          "description": "Id of the tariff in the total. Absent for basis choice."
-        },
-        "basis": {
-          "enum": [
-            "standardBasegroup",
-            "only",
-            "curated",
-            "suggested",
-            "choice"
-          ],
-          "description": "standardBasegroup: the utility marks the tariff as standard (VSE 1.0.1). only: the yearly file has one tariff of this type for the voltage level. curated: a person chose it, see sourceUrl. suggested: not checked. choice: several tariffs fit and nothing tells which applies, so none is in the total and the customer chooses one of the options."
         },
         "sourceUrl": {
           "type": "string",
           "format": "uri"
         },
-        "options": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Other tariffs of the same type a customer may have instead."
-        },
-        "usual": {
-          "type": "string",
-          "description": "Basis choice: the id of the option a household usually has, such as direct metering. Read from the names of the tariffs, not stated by the utility. A hint to preselect it, not in the total."
-        },
-        "howToFind": {
-          "type": "string",
-          "description": "How a customer finds out which option applies."
+        "note": {
+          "type": "string"
         }
       }
     }

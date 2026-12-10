@@ -32,7 +32,6 @@ const OWNERS: Record<string, IssueOwner> = {
   multilevel_with_single_price: "none",
   indistinguishable_tariffs: "none",
   capped_regional_fee: "none",
-  no_default_product: "none", // the reason has an issue of its own, such as no_standard_tariff
 };
 
 export function issueOwner(code: string): IssueOwner {

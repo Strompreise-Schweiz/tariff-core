@@ -7,7 +7,7 @@ Use the own domain. It stays the same whether a utility lives in the hub repo or
 ```text
 https://data.strompreise-schweiz.ch/index.json                        every utility
 https://data.strompreise-schweiz.ch/<slug>/index.json                 all URLs of one utility
-https://data.strompreise-schweiz.ch/<slug>/tariffs/current.json         all tariffs of the current year, basicSupply: those of a household
+https://data.strompreise-schweiz.ch/<slug>/tariffs/current.json         all tariffs of the current year, customerGroups: which belong together
 https://data.strompreise-schweiz.ch/<slug>/tariffs/current/<tariff>.json  day prices of a dynamic tariff, today + tomorrow
 https://data.strompreise-schweiz.ch/<slug>/checks.json
 ```

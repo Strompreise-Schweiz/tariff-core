@@ -93,51 +93,69 @@ export interface ProductComponent {
 }
 
 /**
- * The regional fees of a product, as in curation/<year>.json. The product always lists every regional
- * fee tariff of its voltage level, as the utility publishes them: the curation only suggests.
+ * A customer group in the form productYear and composeDay compute with, made by groupProduct. Not
+ * published: the yearly file has customerGroups.
  */
-export interface RegionalFeeSelection {
-  /**
-   * Tariff ids a household in the basic supply usually does not pay, such as a fee above 500 MWh a
-   * year or for second meters: a website does not preselect them. An id also covers the tariffs
-   * numbered after it (id-2, id-3, …), which differ only in their locations. A suggestion, a visitor
-   * may choose them.
-   */
-  optional?: string[];
-  sourceUrl?: string;
-  note?: string;
-}
-
 export interface Product extends Open {
   id: string;
   name: string;
-  /**
-   * The standard product of a household in the basic supply: what it gets without choosing
-   * anything. At most one per year.
-   */
+  /** The group "standard". */
   default?: boolean;
   sourceUrl?: string;
   note?: string;
   components: Partial<Record<ProductSlot, ProductComponent>>;
-  /** The regional fee tariffs of the voltage level, resolved to ids, and those suggested as optional. */
-  /** usual: those a household pays, as in basicSupply. Every other tariff is then optional. */
+  /** Every regional fee tariff of the voltage level. usual: those of the group; every other one is optional. */
   regionalFees: { tariffs: string[]; usual?: string[]; optional?: string[]; sourceUrl?: string; note?: string };
-  selection?: { kind: string; value: string; howToFind?: string };
+  selection?: CustomerGroup["selection"];
+}
+
+/** How a customer finds out that a group applies, such as the grid cluster of EKZ. */
+export interface GroupSelection {
+  kind: string;
+  value: string;
+  howToFind?: string;
 }
 
 /**
- * A product as written in curation/<year>.json. A component is a tariff id, or an object whose
- * basis is derived when absent: a choice with sourceUrl, on the component or the product, is curated.
+ * Which tariffs belong together for a group of customers, by id. Nothing is summed. A customer of the
+ * group pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton
+ * and municipality.
  */
-export interface CuratedProduct extends Open {
+export interface CustomerGroup {
+  /** "standard" is the basic customer group of a household. Others come from the curation. */
   id: string;
   name: string;
-  default?: boolean;
+  /** standardBasegroup: electricity and grid are marked by the utility. curation: a person chose them. */
+  basis: "standardBasegroup" | "curation";
+  electricity?: string;
+  grid?: string;
+  /** The usual metering tariff. Which one applies depends on the connection. */
+  metering?: string;
+  regionalFees?: string[];
+  /** Parts this project read from the names of the tariffs: nobody stated them. */
+  derived?: ("metering" | "regionalFees")[];
+  selection?: GroupSelection;
   sourceUrl?: string;
   note?: string;
-  selection?: Product["selection"];
-  components: Partial<Record<ProductSlot, string | (Omit<ProductComponent, "basis"> & { basis?: Basis })>>;
-  regionalFees?: RegionalFeeSelection;
+}
+
+/**
+ * A customer group as written in curation/<year>.json. The entry "standard" changes the automatic group,
+ * field by field. Metering and regional fees that are absent are read from the names.
+ */
+export interface CuratedGroup {
+  id: string;
+  name?: string;
+  electricity?: string;
+  grid?: string;
+  metering?: string;
+  /** The regional fee tariffs of the group. Absent: read from the names. */
+  regionalFees?: string[];
+  /** Regional fee tariffs the group does not pay, such as a fee for second meters. Covers id-2, id-3, … */
+  excludeRegionalFees?: string[];
+  selection?: GroupSelection;
+  sourceUrl?: string;
+  note?: string;
 }
 
 export interface Repair {
@@ -175,21 +193,6 @@ export interface SourceRef {
   sha256: string;
 }
 
-/** Who says that a household has a tariff: the utility with standardBasegroup, or this project from the names or the curation. */
-export type SupplyFrom = "utility" | "project";
-
-/** The tariffs a household in the basic supply has, by id. What is not known is absent. Nothing is summed. */
-export interface BasicSupply {
-  /** A short name, if the curation has one. Else the names of the tariffs. */
-  name?: string;
-  electricity?: { tariff: string; from: SupplyFrom };
-  grid?: { tariff: string; from: SupplyFrom };
-  /** The usual metering tariff. Which one applies depends on the connection. */
-  metering?: { tariff: string; from: SupplyFrom };
-  /** Add up every entry these tariffs have for the canton and the municipality of the customer. */
-  regionalFees?: { tariffs: string[]; from: SupplyFrom };
-}
-
 /** data/tariffs/<year>.json: a VSE file with additions. */
 export interface TariffDocument {
   $schema?: string;
@@ -211,10 +214,9 @@ export interface TariffDocument {
     /** The corrections from curation/<year>.json. */
     corrections: AppliedCuration[];
   };
-  /** What a household in the basic supply has. */
-  basicSupply?: BasicSupply;
   tariffs: Tariff[];
-  products: Product[];
+  /** Which tariffs belong together for a group of customers. "standard" is the basic customer group. */
+  customerGroups: CustomerGroup[];
 }
 
 export type TariffMatch = Partial<Pick<Tariff, "tariffName" | "tariffType" | "customerVoltageLevel" | "customerType">>;
@@ -237,7 +239,7 @@ export interface Curation {
   removeTariffs?: { match: TariffMatch; reason: string }[];
   addTariffs?: { tariff: Tariff; reason: string; sourceUrl?: string }[];
   prices?: PriceCorrection[];
-  products?: CuratedProduct[];
+  customerGroups?: CuratedGroup[];
   acceptIssues?: Waiver[];
 }
 

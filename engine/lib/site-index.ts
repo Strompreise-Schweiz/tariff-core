@@ -22,7 +22,7 @@ export function writeIndex(root: string, org: SourceConfig, years: Map<number, T
   }
   const index = toJson({
     $comment: "Stable entry point for this utility. Every path under data/ is also served under site. " +
-      "Start with tariffs: basicSupply of a yearly file names the tariffs of a household in the basic supply.",
+      "Start with tariffs: customerGroups of a yearly file says which tariffs belong together, standard is the basic supply of a household.",
     organization: org.name,
     slug,
     vse_id: org.vse_id,

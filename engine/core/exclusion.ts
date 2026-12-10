@@ -2,9 +2,8 @@
  * Leaves out tariffs that cannot be published, instead of blocking the whole year. A tariff with an
  * error of its own, such as "#N/A" as municipality number at BKW, is removed from the document and
  * listed in _meta.excluded with the reason. Errors of the document as a whole still block the year,
- * and so does a year in which every tariff has an error. A regional fee tariff that is left out is
- * also removed from the regional fees of the products: its locations lose that fee. A tariff in the
- * total of a product still blocks the year. No Node APIs.
+ * and so does a year in which every tariff has an error. A customer group that names a tariff that is
+ * left out loses it, with a warning. No Node APIs.
  */
 import type { Issue, Tariff, TariffDocument } from "./types.ts";
 
@@ -73,13 +72,6 @@ export function excludeBrokenTariffs(document: TariffDocument, check: (document:
     current = {
       ...current,
       tariffs: current.tariffs.filter((_, index) => !broken.has(index)),
-      products: current.products.map((product) => {
-        const fees = product.regionalFees;
-        if (!fees?.tariffs.some((id) => removed.has(id))) return product;
-        const optional = fees.optional?.filter((id) => !removed.has(id));
-        const { optional: _old, ...rest } = fees;
-        return { ...product, regionalFees: { ...rest, tariffs: fees.tariffs.filter((id) => !removed.has(id)), ...(optional?.length ? { optional } : {}) } };
-      }),
     };
     issues = check(current);
   }

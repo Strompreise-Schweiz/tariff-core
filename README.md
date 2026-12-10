@@ -22,7 +22,7 @@ Every utility has the same four places, in its own repo or in `utilities/<slug>/
 | Folder | Holds |
 |---|---|
 | `data/sources/` | the files of the utility, unchanged: the yearly file, and in `days/` what its day price APIs sent |
-| `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/`. `basicSupply` names the tariffs of a household in the basic supply |
+| `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/`. `customerGroups` says which tariffs belong together: `standard` is the basic supply of a household |
 
 ```text
 tariff-core                         hub repo / own repo
@@ -33,6 +33,34 @@ tariff-core                         hub repo / own repo
 ```
 
 All of it is served under one domain, see [`docs/stable-urls.md`](docs/stable-urls.md).
+
+## What a person does
+
+Everything published is built by the workflows. A person changes two files of a utility, nothing else:
+
+1. **Read `data/checks.json`.** It lists what is wrong, per year. Each issue has a `code`, a `message`
+   and an `owner`: `utility` (wrong in the file of the utility, ideally the utility fixes it), `project`
+   (curation or configuration of this project) or `none` (for information). Errors leave the tariff out,
+   or block the year if the whole file is broken. The [status page](https://data.strompreise-schweiz.ch/status.html)
+   shows it for every utility.
+2. **Fix it in `curation/<year>.json`**, every change with a `reason` and, where possible, `sourceUrl`:
+
+   | Problem | Entry |
+   |---|---|
+   | A field of a tariff is wrong, such as voltage level 0 | `overrides` |
+   | A tariff does not belong in the file, such as a test tariff | `removeTariffs` |
+   | A tariff is missing | `addTariffs` |
+   | Day prices miss a component, such as metering | `prices` |
+   | The utility marks no standard tariff, or a fee does not apply to households | `customerGroups`, entry `standard` |
+   | Tariffs that belong together, such as a dynamic tariff | `customerGroups`, an entry of its own |
+   | It really is that way | `acceptIssues` |
+
+   A deviation from the VSE format that many utilities share is fixed in the code instead, as a repair in
+   [`engine/core/tariff-file.ts`](engine/core/tariff-file.ts).
+3. **Push.** The workflow "Update tariffs" rebuilds `data/` and publishes it.
+
+The original file stays unchanged in `data/sources/`, the corrected one is `data/tariffs/<year>.json`, and
+`_meta.corrections` in it lists every change with its reason.
 
 | Step | Script | Reads | Writes |
 |---|---|---|---|
@@ -73,7 +101,6 @@ utility under `utilities/` is processed:
 node ../tariff-core/engine/fetch.ts                   # download into data/sources/ (--tariffs, --prices)
 node ../tariff-core/engine/build.ts                   # build data/ from data/sources/ and curation/
 node ../tariff-core/engine/validate.ts                # checks
-node ../tariff-core/engine/suggest-products.ts 2026   # product proposals (in the hub: from utilities/<slug>/)
 node ../tariff-core/engine/build-site.ts              # site preview in _site/ (no dependencies)
 ```
 
@@ -85,7 +112,7 @@ Each script prints its options with `--help`. Tests, from this repo: `npm test` 
 
 ```text
 engine/
-  core/        runs in Node and in the browser: types, repairs, curation, day prices, products, validation
+  core/        runs in Node and in the browser: types, repairs, curation, day prices, customer groups, validation
   lib/         Node only: files, repo layout and URLs, HTTP, command line
   *.ts         the scripts the workflows run
 site/          status.html, served by the hub site at data.strompreise-schweiz.ch/status.html

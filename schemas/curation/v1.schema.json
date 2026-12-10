@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Strompreise-Schweiz/tariff-core/main/schemas/curation/v1.schema.json",
   "title": "Manual corrections and product mapping (curation/<year>.json)",
-  "description": "Everything a person changes in the data of a utility: corrections of the yearly file, corrections of day prices, products and accepted issues. Every correction needs a reason, so the published files stay traceable.",
+  "description": "Everything a person changes in the data of a utility: corrections of the yearly file, corrections of day prices, customer groups and accepted issues. Every correction needs a reason, so the published files stay traceable.",
   "type": "object",
   "required": [
     "year"
@@ -180,10 +180,11 @@
         }
       }
     },
-    "products": {
+    "customerGroups": {
       "type": "array",
+      "description": "Which tariffs belong together for a group of customers. The entry standard changes the automatic basic customer group field by field; it is only needed if the utility marks no standard tariff, or to exclude a fee. Every other entry is a group of its own, such as a dynamic tariff.",
       "items": {
-        "$ref": "#/$defs/CuratedProduct"
+        "$ref": "#/$defs/CuratedGroup"
       }
     },
     "acceptIssues": {
@@ -211,14 +212,12 @@
     }
   },
   "$defs": {
-    "CuratedProduct": {
+    "CuratedGroup": {
       "type": "object",
       "required": [
-        "id",
-        "name",
-        "components"
+        "id"
       ],
-      "description": "A product. A component is a tariff id, or an object as in the yearly file whose basis is derived when absent: standardBasegroup, only, curated if it or the product has a sourceUrl, else suggested. The standard product needs no entry if the utility marks one electricity and one grid tariff with standardBasegroup.",
+      "additionalProperties": false,
       "properties": {
         "id": {
           "type": "string",
@@ -228,110 +227,42 @@
           "type": "string",
           "minLength": 1
         },
-        "default": {
-          "type": "boolean",
-          "description": "The standard product of a household in the basic supply: what it gets without choosing anything. At most one per year."
+        "electricity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "grid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metering": {
+          "type": "string",
+          "minLength": 1
+        },
+        "regionalFees": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The regional fee tariffs of the group. Absent: read from the names."
+        },
+        "excludeRegionalFees": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Regional fee tariffs the group does not pay, such as a fee for second meters. An id also covers the tariffs numbered after it (id-2, id-3, …)."
+        },
+        "selection": {
+          "$ref": "../tariff-document/v1.schema.json#/$defs/CustomerGroup/properties/selection"
         },
         "sourceUrl": {
           "type": "string",
           "format": "uri"
         },
         "note": {
-          "type": "string"
-        },
-        "selection": {
-          "$ref": "../tariff-document/v1.schema.json#/$defs/Product/properties/selection"
-        },
-        "components": {
-          "type": "object",
-          "required": [
-            "electricity",
-            "grid"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "electricity": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "$ref": "#/$defs/CuratedComponent"
-                }
-              ]
-            },
-            "grid": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "$ref": "#/$defs/CuratedComponent"
-                }
-              ]
-            },
-            "metering": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "$ref": "#/$defs/CuratedComponent"
-                }
-              ]
-            }
-          }
-        },
-        "regionalFees": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The regional fees of the product. It always lists every regional fee tariff of its voltage level, as the utility publishes them: the curation only suggests.",
-          "properties": {
-            "optional": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Tariff ids a household in the basic supply usually does not pay, such as a fee above 500 MWh a year or for second meters: a website does not preselect them. An id also covers the tariffs numbered after it (id-2, id-3, …), which differ only in their locations. A suggestion, a visitor may choose them."
-            },
-            "sourceUrl": {
-              "type": "string",
-              "format": "uri"
-            },
-            "note": {
-              "type": "string"
-            }
-          }
-        }
-      }
-    },
-    "CuratedComponent": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tariff": {
-          "type": "string"
-        },
-        "basis": {
-          "enum": [
-            "standardBasegroup",
-            "only",
-            "curated",
-            "suggested",
-            "choice"
-          ]
-        },
-        "sourceUrl": {
-          "type": "string",
-          "format": "uri"
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "howToFind": {
           "type": "string"
         }
       }

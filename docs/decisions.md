@@ -3,7 +3,7 @@
 ## Published files are VSE files with additions
 
 The FAQ of the VSE makes the OpenAPI definition binding. OpenAPI objects allow additional fields, so
-`id`, `products` and `_meta` do not break a VSE consumer. An own format would have made this project
+`id`, `customerGroups` and `_meta` do not break a VSE consumer. An own format would have made this project
 incompatible with the tools that utilities and energy management systems already use.
 
 ## Sources are stored unchanged, everything else is built
@@ -42,7 +42,7 @@ the tariff ids, which `build.ts` makes from the yearly file. `build.ts` links th
 `prices.dynamic.url`. If several tariffs of a year use one API, each gets the days. A day of a year
 whose yearly file has no tariff with that API is not published: it stays in `data/sources/` and
 `checks.json` lists it under `withoutTariff`. An API that is no tariff of its own, such as the EKZ sum
-`integrated_400D`, is stored but not published; the products compute `integrated` themselves.
+`integrated_400D`, is stored but not published; `composeDay` computes `integrated` itself.
 
 The published tariff points `prices.dynamic.url` to `tariffs/current/<tariff>.json` and keeps the URL
 of the utility in `sourceUrl`. The day files have no query parameters: GitHub Pages serves files and
@@ -52,42 +52,41 @@ The change was made without compatibility, because nothing was in production. Th
 `legacy-default` (August to November 2026, fetched without `tariff_name`, so not a dynamic tariff) was
 deleted with it. From now on, stored responses are not deleted.
 
-## The files say which tariffs, a program adds them up
+## The files say which tariffs belong together, a program adds them up
 
 Until version 9 every product had files of its own in `data/products/`, with every component and the
 total. That was a second format next to VSE, and still not the price of a customer: the metering tariff
-and the fees depend on the connection and the location. Version 10 removes these files. The yearly file
-stays a VSE file with the hint `basicSupply`, and the functions that add up are in `engine/core/`, for
-everyone to use. Products besides the basic supply, such as the dynamic ones of EKZ, stay a list of ids
-in `products` of the yearly file, because only a person knows which tariffs belong together.
+and the fees depend on the connection and the location. Version 10 removed these files.
 
-## Each component says where its choice comes from
+Version 11 also removed `products` and `basicSupply` from the yearly file. A product with components,
+a `basis` per component and metering options was too much next to a VSE file, and hard to explain.
+`customerGroups` replaces both: per group of customers the ids of its electricity, grid and metering
+tariff and of its regional fees. The group `standard` comes from `standardBasegroup`, the others, such
+as a dynamic tariff, from the curation. The functions that add up are in `engine/core/`, for everyone
+to use.
 
-VSE 1.0.1 marks the standard tariff only for electricity and grid (`standardBasegroup`), and says it
-should be false for metering and regional fees. It has no products and no selection for end customers.
-So a product cannot be "given" or "suggested" as a whole: energy and grid of the standard product come
-from the utility, metering and fees are a choice. Every component therefore has a `basis`:
-`standardBasegroup`, `only` (the only tariff of its type at the voltage level), `curated` (checked by a
-person, with `sourceUrl`), `suggested` or `choice`.
+A group is named after what VSE calls it: `standardBasegroup` is the tariff of the basic customer group,
+by law the customers up to 50 MWh a year at low voltage. Customers from 50 to 100 MWh often have tariffs
+of their own, but VSE has no field for them and `customerType` is free text, so such a group exists only
+where a person curated it with a source. From 100 MWh a customer may choose the supplier and usually has
+an individual offer.
 
-Most utilities have more than one metering tariff. A household usually has one of them: direct
-metering at network level 7. So a curated product keeps one tariff in the total and lists the others as
-`options`, each with its prices. A small utility with one metering tariff needs none of this: its
-component is `only`.
+Most utilities have more than one metering tariff. A household usually has one of them: direct metering
+at network level 7. The group names it in `metering`; a website lets the customer change it.
 
 ## Regional fees are listed by location, not in the total
 
 VSE has `cantonalTaxes` and `municipalityTaxes` in `regional_fees` tariffs: a list of cantons and a list
 of municipalities, each with a price per kWh and per month. A customer pays the entry of their canton
-and the entry of their municipality. A product does not know where the customer lives, so the total
-holds only electricity, grid and metering, and `regionalFees` of `productYear` lists the fees per
+and the entry of their municipality. A group does not know where the customer lives, so the total of `productYear`
+holds only electricity, grid and metering, and its `regionalFees` lists the fees per
 canton and per municipality. A website lets the visitor choose canton and municipality and adds both
-entries. For a dynamic product they are a fixed amount added to every quarter hour.
+entries. For a dynamic tariff they are a fixed amount added to every quarter hour.
 
 Earlier, a fee without municipalities was put in the total as "a fee for everybody". That does not
 hold: BKW lists the energy fee of the canton of Jura under `JU`, paid only in the Jura. EKZ lists its
 promotion fee of 0.16 Rp./kWh under `ZH`, and has no cantonal fee for Menzingen (ZG). The data cannot
-tell more than this, so the product lists what the utility reports, and the visitor chooses. If a
+tell more than this, so the data lists what the utility reports, and the visitor chooses. If a
 utility charges a fee elsewhere too, its file must say so: the curation does not move fees.
 
 The data also cannot tell whether two entries for the same location add up or are variants: EKZ
@@ -97,8 +96,8 @@ for second meters under the same name, and in the Jura a concession fee and an e
 different names. VSE has no field for this: `standardBasegroup` is false for regional fees,
 `customerType` is free text. So nothing is summed and nothing is left out: each location lists one
 entry per tariff, as published. Entries with different names are different fees, entries with the
-same name usually variants of one fee, and a note names them. The curation only suggests, with
-`regionalFees.optional`, which tariffs a household in the basic supply usually does not pay, such as
+same name usually variants of one fee, and a note names them. The curation only says, with
+`excludeRegionalFees`, which tariffs a household in the basic supply does not pay, such as
 the EKZ fee above 500 MWh or the BKW fees for second meters, which BKW publishes under the name of
 the concession fee and under a name of their own. A website does not preselect them, and the visitor
 may choose them. The name alone cannot tell this: a fee for second meters with its own name is not a
@@ -109,7 +108,7 @@ name, and moved fees to the whole supply area with `everywhere`. A selection by 
 for second meters, so it was added to the fee of 20 municipalities. Listing the entries as published
 avoids such decisions in the data.
 
-## basicSupply says which fees a household pays
+## A customer group says which fees its customers pay
 
 Until 8.2.0 a website had to guess: entries with different names add up, entries with the same name are
 variants. Both are wrong for many utilities. Nidwalden publishes its concession fee as three tariffs, for
@@ -124,7 +123,7 @@ fee is named and the customer is asked: no price is better than a wrong one.
 
 It is a list of ids in the yearly file, not a sum, so the file stays a VSE file and the choice stays visible.
 
-## A day of a product is composed in quarter hours
+## A day of a customer group is composed in quarter hours
 
 A customer of a dynamic tariff pays more than the dynamic part: a base price, metering, fees, perhaps a
 fixed energy price. `composeDay` puts all of it into one day. Quarter hours, because smart meters measure
@@ -136,28 +135,27 @@ On 2026-11-14 the EKZ API answered with 96 intervals that had only the monthly b
 per kWh, before it published the day. The old check counted intervals and called it complete. Now
 every interval must have a price per kWh.
 
-## The basic supply comes from the utility
+## The group standard comes from the utility
 
-Nobody can put together the standard product of 600 utilities by hand, and it is not this project's
-decision: the utility knows what a household gets without choosing. So `build.ts` fills
-`basicSupply` from the electricity and grid tariff marked with `standardBasegroup`, unless the curation
-has a default product. If the utility marks none or several, they are absent, the tariffs
-are published all the same, and the issue is for the utility. VSE does not say which metering tariff
-belongs to it. With several, none is in the total and the customer chooses, as with regional fees.
+Nobody can put together the basic supply of 600 utilities by hand, and it is not this project's
+decision: the utility knows what a household gets without choosing. So `build.ts` makes the group
+`standard` from the electricity and grid tariff marked with `standardBasegroup`. If the utility marks
+none or several, there is no group, the tariffs are published all the same, and the issue is for the
+utility; until it is fixed, an entry `standard` in the curation can name the tariffs. VSE does not say
+which metering tariff belongs to it, so the group names the usual one and says that it is `derived`.
 
 Without metering a website shows a price that is too low by about CHF 5 to 7 a month. A household
 almost always has direct metering; transformer metering is for large connections, at some utilities
-from 80 A. So `usual` names that option when the tariff names tell. It is a hint to preselect, not part
-of the total: the utility does not state it.
+from 80 A. So `metering` names that tariff when the names tell. It is a hint to preselect: the utility
+does not state it.
 
-A broken standard tariff is left out like any other. It costs the basic supply, not the year.
+A broken standard tariff is left out like any other. It costs the group, not the year.
 
 ## The open data has no mark "verified"
 
 Until version 8 a product was `verified` when no component was `suggested`. That said where the choice
 came from, not that anybody had compared the prices, and a utility with its own repo could set it
-itself. The field is gone. `basis` says where each choice comes from. Whether the operator of
-strompreise-schweiz.ch has checked a product is shown on that website, where only they can set it.
+itself. The field is gone. `basis` and `derived` say where a choice comes from.
 
 ## Issues have an owner and are translated by the consumer
 
@@ -166,15 +164,13 @@ and some is for information. A website that shows all of it would blame a utilit
 change, so each issue has an `owner`. The text is not translated here: a better wording would need a
 rebuild of every utility. Issues carry `code` and `params`, and the website writes the sentence.
 
-## Other products are curated, not derived
+## Other customer groups are curated, not derived
 
 The VSE format has no link between `electricity`, `grid`, `metering` and `regional_fees`. EKZ confirmed
 in January 2026 that the assignment follows from the tariff type, and that the base price belongs to
 energy and not to the grid. This does not decide which of several grid tariffs goes with which energy
-tariff. `tariffName` is not unique either: EKZ repeats names across voltage levels.
-
-So `suggest-products.ts` proposes combinations for products besides the standard product, and a person
-checks them against the price sheet. `basis` shows which is which.
+tariff. `tariffName` is not unique either: EKZ repeats names across voltage levels. So a group other
+than `standard` is written by a person who checked the price sheet, with `sourceUrl`.
 
 ## Clusters are parallel tariffs
 
@@ -182,7 +178,7 @@ EKZ splits its dynamic grid tariff into four clusters from 2027. A cluster group
 a similar load pattern. It is not a region: EKZ names no municipalities, assigns customers per tariff year,
 and shows the assignment in myEKZ. So this project cannot derive a cluster from an address.
 
-Each cluster is therefore one tariff with its own `id` and stable URL, and one product with a `selection`
+Each cluster is therefore one tariff with its own `id` and stable URL, and one customer group with a `selection`
 field saying how a customer finds out which applies. The price sources carry `valid_from` and `valid_to`
 in `config/source.json`, because the tariff names can change at the turn of the year. Other utilities with local
 differentiation (HDN 5.5) work the same way. If a utility publishes a mapping one day, it fits in `selection`.
@@ -297,7 +293,7 @@ with its problems. The rest of the year is published. Before, one broken tariff 
 BKW in November 2026, a municipality number `#N/A` in 9 of about 1000 tariffs kept all of them back.
 
 Errors of the document as a whole still block it, because they make every tariff doubtful: a wrong
-operator number, ids that are not unique, a correction that no longer matches, or a curated product
+operator number, ids that are not unique, a correction that no longer matches, or a curated customer group
 that needs a left-out tariff. A year in which every tariff has an error is blocked too, so no empty
 file replaces a good one. The status page shows how many tariffs were left out.
 

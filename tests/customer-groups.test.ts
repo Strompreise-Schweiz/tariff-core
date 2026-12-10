@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { assignIds } from "../engine/core/curation.ts";
-import { basicSupply, supplyProducts, usualRegionalFees, withBasicSupply } from "../engine/core/basic-supply.ts";
+import { customerGroups, supplyProducts, usualRegionalFees } from "../engine/core/customer-groups.ts";
 import { productYear } from "../engine/core/product-year.ts";
-import type { RegionalTax, Tariff, TariffDocument } from "../engine/core/types.ts";
+import type { RegionalTax, Tariff } from "../engine/core/types.ts";
 
 const energy = (price: number) => [{ from: "00:00", to: "23:59", months: [], weekdays: [], price, priceUnit: "CHF/kWh" }];
 const canton = (price: number, cantonComment = ""): RegionalTax => ({ cantonName: "NW", cantonEnergy: energy(price), cantonComment });
@@ -52,38 +52,35 @@ test("a fee for second meters or large customers is not for a household", () => 
   assert.deepEqual(usual([["Abgaben bis 100'000 kWh", "", canton(0.0149)], ["Abgaben ab 100'000 kWh", "", canton(0.009)]]), ["Abgaben bis 100'000 kWh"]);
 });
 
-function document(): TariffDocument {
-  const tariffs = assignIds([
+function tariffs(): Tariff[] {
+  return assignIds([
     tariff("electricity", "Energie", "Haushalt", { standardBasegroup: true }),
     tariff("grid", "Netz", "Haushalt", { standardBasegroup: true, customerVoltageLevel: 7 }),
     tariff("metering", "Messung indirekt"), tariff("metering", "Messung direkt"),
     fee(["Konzession NE5", "", canton(0.02)]), fee(["Konzession NE7", "", canton(0.01)]),
   ] as unknown as Tariff[]);
-  return { dsoName: "Test", dsoNumber: 10000000001, tariffs, products: [] } as unknown as TariffDocument;
 }
 
-test("basicSupply names the tariffs and who says so", () => {
-  const doc = document();
-  assert.deepEqual(basicSupply(doc.tariffs), {
-    electricity: { tariff: "electricity-energie", from: "utility" },
-    grid: { tariff: "grid-netz-ne7", from: "utility" },
-    metering: { tariff: "metering-messung-direkt", from: "project" },
-    regionalFees: { tariffs: ["regional-fees-konzession-ne7"], from: "project" },
-  });
-  assert.equal(basicSupply([]), undefined);
-  // Without a standard tariff the rest is still known, but there is no product.
-  const unmarked = { ...doc, tariffs: doc.tariffs.map((t) => ({ ...t, standardBasegroup: false })) };
-  assert.deepEqual(Object.keys(basicSupply(unmarked.tariffs)!), ["metering", "regionalFees"]);
-  assert.deepEqual(supplyProducts(withBasicSupply(unmarked)), []);
+test("the standard group names the tariffs and what was read from the names", () => {
+  assert.deepEqual(customerGroups(tariffs()), { issues: [], groups: [{
+    id: "standard", name: "Energie + Netz", basis: "standardBasegroup", electricity: "electricity-energie", grid: "grid-netz-ne7",
+    metering: "metering-messung-direkt", regionalFees: ["regional-fees-konzession-ne7"], derived: ["metering", "regionalFees"],
+  }] });
+  assert.deepEqual(customerGroups([]).groups, []);
+  // Without a standard tariff there is no group, unless the curation names one.
+  const unmarked = tariffs().map((t) => ({ ...t, standardBasegroup: false }));
+  assert.deepEqual(customerGroups(unmarked).groups, []);
+  const curated = customerGroups(unmarked, [{ id: "standard", electricity: "electricity-energie", grid: "grid-netz-ne7", metering: "metering-messung-indirekt" }]);
+  assert.deepEqual([curated.groups[0].basis, curated.groups[0].metering, curated.groups[0].derived], ["curation", "metering-messung-indirekt", ["regionalFees"]]);
 });
 
-test("the product of a website comes from basicSupply alone", () => {
-  const published = withBasicSupply(document());
-  const [product, ...others] = supplyProducts(published);
+test("a website computes a group with every metering tariff as a choice and the other fees as optional", () => {
+  const all = tariffs();
+  const document = { tariffs: all, customerGroups: customerGroups(all).groups };
+  const [product, ...others] = supplyProducts(document);
   assert.deepEqual(others, []);
-  assert.deepEqual(published.products, []);
-  assert.deepEqual([product.id, product.components.electricity?.tariff, product.components.grid?.tariff], ["standard", "electricity-energie", "grid-netz-ne7"]);
-  const { regionalFees } = productYear(product, published.tariffs);
-  assert.deepEqual(regionalFees.cantons[0].entries.map((e) => [e.name, e.optional ?? false]), [["Konzession NE7", false], ["Konzession NE5", true]]
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+  assert.deepEqual([product.id, product.default, product.components.metering], ["standard", true,
+    { basis: "choice", options: ["metering-messung-indirekt", "metering-messung-direkt"], usual: "metering-messung-direkt" }]);
+  const { regionalFees } = productYear(product, all);
+  assert.deepEqual(regionalFees.cantons[0].entries.map((e) => [e.name, e.optional ?? false]), [["Konzession NE5", true], ["Konzession NE7", false]]);
 });
