@@ -325,17 +325,15 @@ test("a day of a customer group has every component per quarter hour", () => {
   });
 });
 
-test("a day whose stored response is deleted disappears, and so do the product files of older versions", () => {
+test("a day whose stored response is deleted disappears", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   writeJsonFile(stored(root, "2026-07-02"), makeDay("2026-07-02"));
   writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [GROUP] });
   build(root);
   rmSync(stored(root, "2026-07-02"));
-  writeJsonFile(path.join(root, "data/products/standard/2026.json"), {});
   build(root);
   assert.ok(!existsSync(published(root, "2026-07-02")));
-  assert.ok(!existsSync(path.join(root, "data/products")));
 });
 
 test("checks.json lists incomplete days", () => {

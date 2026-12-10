@@ -33,7 +33,11 @@ The workspace folder holds all repos side by side:
 - Everything written to the repos is in English. Tariff names and other source data stay as published.
 - Philipp makes the commits himself unless he asks otherwise. Do not commit or push by default.
 - Each repo has its own git history. Group changes per repo and name the order when repos depend on
-  each other: `tariff-core` first, because org repos use its workflows from `main`.
+  each other: `tariff-core` first, because org repos use its workflows.
+- Org repos use the workflows of tariff-core from the major tag (`@v11`), and the workflows check out the
+  engine of the same tag (`engine-ref`). A release: raise `version` in `package.json`, merge, then tag
+  `vX.Y.Z` and move `vX` to it. A breaking change is a new major: set the `engine-ref` default to the new
+  tag and switch the org repos to it. See `docs/decisions.md`.
 - Never edit `data/**` by hand, it is generated (except `data/supplier.json` and the logo in the hub).
   To fix data, change `curation/<year>.json`.
 - Never invent tariff values. Mark what is missing or incomplete.

@@ -1,6 +1,6 @@
 {
   "name": "@strompreise-schweiz/tariff-core",
-  "version": "11.0.0",
+  "version": "11.0.1",
   "private": true,
   "description": "Schemas, engine and reusable workflows of Strompreise Schweiz",
   "license": "MIT",

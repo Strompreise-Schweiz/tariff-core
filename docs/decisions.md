@@ -303,3 +303,14 @@ The VSE identifier names who publishes a tariff file. The ElCom number names the
 official tariff data of ElCom on LINDAS uses it as key. One operator can have several VSE identifiers.
 Config and indexes therefore carry `elcom_id` in addition to `vse_id`.
 It is optional in `config/source.json` and `null` in the indexes if not known.
+
+## Versions and tags
+
+`package.json` counts the versions; a breaking change of the published files or of `engine/core` is a new
+major. Every version has a tag `vX.Y.Z` and a GitHub release. The major tag `vX` moves to the newest
+version of that major.
+
+Org repos and the hub call the reusable workflows with `@vX`, and the default of `engine-ref` in those
+workflows is the same `vX`, so workflow and engine always match. Fixes reach every repo without a change
+there; a new major reaches a repo only when it switches to the new tag, so a breaking change no longer
+lands everywhere at once. The website pins an exact tag (`#vX.Y.Z`) in its `package.json`.

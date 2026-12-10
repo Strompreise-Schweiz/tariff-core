@@ -79,14 +79,13 @@ class Output {
 
   /**
    * Remove the day files no source backs any more, such as a day whose source file was deleted. The
-   * yearly files are written by buildTariffs. data/products/ is from versions before 10.0.0.
+   * yearly files are written by buildTariffs.
    */
   prune(root: string): void {
     const dir = paths.tariffs(root);
     for (const file of filesBelow(dir)) {
       if (path.dirname(file) !== dir && !this.kept.has(file)) rmSync(file);
     }
-    rmSync(path.join(paths.data(root), "products"), { recursive: true, force: true });
   }
 }
 
