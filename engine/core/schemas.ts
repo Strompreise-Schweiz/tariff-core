@@ -8,6 +8,7 @@ import ajvFormats from "ajv-formats";
 import curation from "../../schemas/curation/v1.schema.json" with { type: "json" };
 import priceDay from "../../schemas/price-day/v1.schema.json" with { type: "json" };
 import overallIndex from "../../schemas/overall-index/v1.schema.json" with { type: "json" };
+import publications from "../../schemas/publications/v1.schema.json" with { type: "json" };
 import sourceConfig from "../../schemas/source-config/v1.schema.json" with { type: "json" };
 import supplier from "../../schemas/supplier/v1.schema.json" with { type: "json" };
 import tariffDocument from "../../schemas/tariff-document/v1.schema.json" with { type: "json" };
@@ -18,6 +19,7 @@ export const SCHEMAS = {
   curation,
   "price-day": priceDay,
   "overall-index": overallIndex,
+  publications,
   "source-config": sourceConfig,
   supplier,
   "tariff-document": tariffDocument,

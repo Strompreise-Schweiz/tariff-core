@@ -8,6 +8,7 @@ import { applyCuration, assignIds } from "./core/curation.ts";
 import { excludeBrokenTariffs } from "./core/exclusion.ts";
 import { compareText, deepEqual, toJson } from "./core/json.ts";
 import { checkDay, correctDay, toQuarterHours } from "./core/price-day.ts";
+import { publicationSummary, type PublicationLog } from "./core/publications.ts";
 import { withOwner } from "./core/issues.ts";
 import { applyWaivers, documentIssues } from "./core/rules.ts";
 import { repairTariffFile, type RepairedDocument } from "./core/tariff-file.ts";
@@ -21,7 +22,7 @@ import { annotate, NO_UTILITY, parseCli, report } from "./lib/cli.ts";
 import { checkBytes, checkDayFormats } from "./lib/conformance.ts";
 import { exists, filesBelow, namesIn, parseJson, readJson, readJsonIfExists, writeDayFile, utf16Text, writeFile, writeJson } from "./lib/files.ts";
 import { dayPath, daysIn, loadConfig, now, paths, SCHEMA_BASE, siteUrl, utilityRoots } from "./lib/repo.ts";
-import { writeIndex } from "./lib/site-index.ts";
+import { writeIndex, type IndexPublication } from "./lib/site-index.ts";
 import { storedDay } from "./lib/stored.ts";
 
 const USAGE = `
@@ -39,6 +40,7 @@ Usage, from the root of an org repo, or of the hub repo for every utility in it:
                                 of <year>.json whose prices.dynamic.url is this API
                              -> data/tariffs/current/<tariff>.json
     everything               -> data/checks.json, data/badges/, data/index.json
+    sources/days/<id>/publications.json -> when each source usually publishes, in data/index.json
 
 A year with errors is not published: the previous file stays online and checks.json says why.
 Exits with 1 if a year has errors.
@@ -339,6 +341,16 @@ function buildDays(root: string, org: SourceConfig, source: PriceSource, years: 
   return published;
 }
 
+/** When each price source publishes, from the log of fetch.ts. Sources without a log are left out. */
+function publicationsOf(root: string, org: SourceConfig, years: Map<number, TariffDocument>, today: string): IndexPublication[] {
+  return org.prices.flatMap((source) => {
+    const log = readJsonIfExists<PublicationLog>(paths.publications(root, source.id));
+    if (!log) return [];
+    const tariffs = [...new Set([...years.values()].flatMap((document) => tariffsOf(document, source).map((t) => t.id)))];
+    return [{ source: source.id, name: source.name, tariffs, ...publicationSummary(log.publications, today) }];
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 
 /** Build one utility. Returns the number of errors. */
@@ -359,7 +371,7 @@ export function build(root: string): number {
   }
   out.prune(root);
   writeChecks(root, checks);
-  writeIndex(root, org, years);
+  writeIndex(root, org, years, publicationsOf(root, org, years, today));
   return errors;
 }
 

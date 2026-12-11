@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { checkDay, readResponse, splitByDay, toQuarterHours, type ApiResponse } from "../engine/core/price-day.ts";
 import { productTotal, productYear, regionalFeesOf } from "../engine/core/product-year.ts";
 import { regionalFeeIssues, statesCap } from "../engine/core/regional-fees.ts";
-import { priceDayIssues } from "../engine/core/rules.ts";
+import { publicationSummary, publishedDay } from "../engine/core/publications.ts";
+import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
 import { dayBounds, formatTimestamp, formatUtcZ, inUtc, inZurich, parseTimestamp } from "../engine/core/time.ts";
 import type { PriceDay, Tariff, TariffDocument } from "../engine/core/types.ts";
 import { matchesId, supplyProducts } from "../engine/core/customer-groups.ts";
@@ -584,4 +585,70 @@ test("a component that is null is left out", () => {
   assert.ok(prices.every((entry) => !("feed_in" in entry)));
   assert.deepEqual(notes, ["left out component feed_in, which is null"]);
   assert.ok(checkDay("2026-12-07", prices).complete);
+});
+
+// ---------------------------------------------------------------------------------------------
+// When a utility publishes
+
+test("every stored version of a day is logged, and the index says when the source publishes", async () => {
+  const root = productRepo();
+  const log = () => readJsonFile(path.join(root, "data/sources/days/grid-d/publications.json"));
+  // Like EKZ: first only the monthly base with the publication time of the yearly tariff.
+  serve({
+    "2026-07-01": makeDay("2026-07-01"),
+    "2026-07-02": { ...makeDay("2026-07-02", { withoutKwh: true }), publication_timestamp: "2025-12-18T15:00:00+01:00" },
+  });
+  setNow("2026-07-01T09:00:00Z");
+  await fetchPrices(root);
+  serve({
+    "2026-07-01": makeDay("2026-07-01"),
+    "2026-07-02": { ...makeDay("2026-07-02"), publication_timestamp: "2026-07-01T17:50:00+02:00" },
+  });
+  setNow("2026-07-01T16:00:00Z");
+  await fetchPrices(root);
+  await fetchPrices(root); // unchanged: no new entry
+  const entries = log().publications;
+  assert.deepEqual(schemaIssues(log(), "publications"), []);
+  assert.deepEqual(entries.map((e: Obj) => [e.date, e.retrieved_at, e.priced, e.complete]), [
+    ["2026-07-01", "2026-07-01T11:00:00+02:00", 96, true],
+    ["2026-07-02", "2026-07-01T11:00:00+02:00", 0, false],
+    ["2026-07-02", "2026-07-01T18:00:00+02:00", 96, true],
+  ]);
+  assert.equal(build(root), 0);
+  const [summary] = readJsonFile(path.join(root, "data/index.json")).publications;
+  assert.equal(summary.source, "grid-d");
+  assert.deepEqual(summary.tariffs, [GRID]);
+  assert.equal(summary.log, "https://data.strompreise-schweiz.ch/muster/sources/days/grid-d/publications.json");
+  // 2 July at 17:50 the day before. 1 July states 12:00, after it was retrieved at 11:00, so 11:00 counts.
+  assert.deepEqual(summary.last, { date: "2026-07-02", published_at: "2026-07-01T17:50:00+02:00", basis: "utility", lead_minutes: 370 });
+  assert.equal(summary.days, 2);
+  assert.equal(summary.latest_lead_minutes, -660);
+});
+
+test("an implausible publication_timestamp gives way to the time of retrieval", () => {
+  const entry = { date: "2026-07-02", retrieved_at: "2026-07-01T18:00:00+02:00", intervals: 96, priced: 96, complete: true };
+  // The time of the yearly tariff, as EKZ sends it before the day is published.
+  assert.deepEqual(publishedDay({ ...entry, publication_timestamp: "2025-12-18T15:00:00+01:00" }),
+    { date: "2026-07-02", published_at: "2026-07-01T18:00:00+02:00", basis: "retrieved", lead_minutes: 360 });
+  // Later than the retrieval: not possible.
+  assert.equal(publishedDay({ ...entry, publication_timestamp: "2026-07-01T19:00:00+02:00" }).basis, "retrieved");
+  assert.equal(publishedDay({ ...entry, publication_timestamp: null }).basis, "retrieved");
+  // Published during the day itself.
+  assert.equal(publishedDay({ ...entry, retrieved_at: "2026-07-02T15:00:00+02:00", publication_timestamp: "2026-07-02T14:02:00+02:00" }).lead_minutes, -842);
+});
+
+test("the summary takes the first complete version of each day in the window", () => {
+  const day = (date: string, retrieved: string, complete = true) =>
+    ({ date, retrieved_at: retrieved, publication_timestamp: null, intervals: 96, priced: complete ? 96 : 0, complete });
+  const log = [
+    day("2026-05-01", "2026-04-30T17:00:00+02:00"), // outside the window
+    day("2026-06-30", "2026-06-29T18:00:00+02:00"),
+    day("2026-07-01", "2026-06-30T12:00:00+02:00", false),
+    day("2026-07-01", "2026-06-30T19:00:00+02:00"),
+    day("2026-07-01", "2026-06-30T21:00:00+02:00"), // a correction, not the publication
+    day("2026-07-02", "2026-07-01T17:00:00+02:00"),
+  ];
+  const summary = publicationSummary(log, "2026-07-01");
+  assert.deepEqual([summary.days, summary.usual_lead_minutes, summary.latest_lead_minutes, summary.last?.date], [3, 360, 300, "2026-07-02"]);
+  assert.deepEqual(publicationSummary([], "2026-07-01"), { days: 0, window_days: 30, usual_lead_minutes: null, latest_lead_minutes: null, last: null });
 });

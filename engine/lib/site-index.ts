@@ -2,11 +2,19 @@
 import path from "node:path";
 
 import { deepEqual, toJson } from "../core/json.ts";
+import type { PublicationSummary } from "../core/publications.ts";
 import type { SourceConfig, TariffDocument } from "../core/types.ts";
 import { exists, readJsonIfExists, writeJson } from "./files.ts";
 import { datesIn, paths, rawUrl, repositoryUrl, siteUrl } from "./repo.ts";
 
-export function writeIndex(root: string, org: SourceConfig, years: Map<number, TariffDocument>): void {
+/** When a price source publishes, and which dynamic tariffs it feeds. */
+export interface IndexPublication extends PublicationSummary {
+  source: string;
+  name: string;
+  tariffs: string[];
+}
+
+export function writeIndex(root: string, org: SourceConfig, years: Map<number, TariffDocument>, publications: IndexPublication[] = []): void {
   const { slug } = org;
   const tariffsDir = paths.tariffs(root);
   const sorted = [...years.keys()].sort((a, b) => a - b);
@@ -44,6 +52,9 @@ export function writeIndex(root: string, org: SourceConfig, years: Map<number, T
         archive: rawUrl(root, slug, `data/tariffs/{year}/${id}/{date}.json`),
       })),
     },
+    // When each day price API publishes. lead_minutes count back from the start of the day:
+    // 370 is 17:50 on the day before, a negative value a publication during the day.
+    publications: publications.map((entry) => ({ ...entry, log: siteUrl(slug, `sources/days/${entry.source}/publications.json`) })),
   });
   const file = path.join(paths.data(root), "index.json");
   if (!deepEqual(readJsonIfExists(file), index)) writeJson(file, index);

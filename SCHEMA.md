@@ -10,6 +10,7 @@ curation/<year>.json                        corrections and customer groups, wit
 
 data/sources/<name>.json                    yearly file of the utility, unchanged       fetch.ts
 data/sources/days/<id>/<year>/<date>.json   response of a day price API, unchanged      fetch.ts
+data/sources/days/<id>/publications.json    when each version of a day was stored       fetch.ts
 
 data/tariffs/<year>.json                    yearly file, repaired and corrected         build.ts
 data/tariffs/current.json                   copy of the current year, stable URL        build.ts
@@ -278,6 +279,38 @@ Rules for consumers:
 
 `tariffs/current/<tariff>.json` holds today and, once published, tomorrow. `_meta.days[]` says which days it holds and
 whether each is complete.
+
+## When a utility publishes: `publications.json`
+
+`fetch.ts` adds an entry to `data/sources/days/<id>/publications.json` each time it stores a new or
+changed version of a day (schema: [`schemas/publications/v1.schema.json`](schemas/publications/v1.schema.json)).
+Entries are only added, never changed. `retrieved_at` is exact to the interval of the runs;
+`publication_timestamp` is what the response states, and not every utility fills it in correctly.
+
+```jsonc
+{"date":"2026-12-12","retrieved_at":"2026-12-11T09:40:00+01:00","publication_timestamp":"2025-12-18T15:00:03+01:00","intervals":96,"priced":0,"complete":false}
+{"date":"2026-12-12","retrieved_at":"2026-12-11T18:00:00+01:00","publication_timestamp":"2026-12-11T17:50:33+01:00","intervals":96,"priced":96,"complete":true}
+```
+
+A day counts as published with its first complete version, at its `publication_timestamp` if that
+lies between three days before the day and the retrieval (`basis: "utility"`), otherwise at
+`retrieved_at` (`basis: "retrieved"`). `data/index.json` sums this up per price source in
+`publications` (`engine/core/publications.ts`), over the last 30 days up to tomorrow:
+
+```jsonc
+"publications": [{
+  "source": "electricity-dynamic", "name": "EKZ Energie Dynamisch",
+  "tariffs": ["electricity-ekz-energie-dynamisch"],   // the dynamic tariffs it feeds
+  "days": 30, "window_days": 30,
+  "usual_lead_minutes": 370,     // median: 17:50 on the day before
+  "latest_lead_minutes": -842,   // the latest in the window: 14:02 on the day itself
+  "last": { "date": "2026-12-12", "published_at": "2026-12-11T17:50:33+01:00", "basis": "utility", "lead_minutes": 370 },
+  "log": "https://data.strompreise-schweiz.ch/ekz/sources/days/electricity-dynamic/publications.json"
+}]
+```
+
+`lead_minutes` count back from the start of the day in Swiss time. The log begins with version 11.1.0
+of the engine; days before that are not in it.
 
 ## Checks: `data/checks.json` and `/status.html`
 
