@@ -88,6 +88,11 @@ export function splitByDay(prices: PriceInterval[]): Map<string, PriceInterval[]
  * calendar and never hardcoded to 96. An API that sends only the monthly base before it publishes
  * the day, as EKZ does, yields a day without prices per kWh: that day is not complete.
  */
+/** The intervals with a price per kWh. Without one, an interval is not a price yet. */
+export function pricedIntervals(prices: PriceInterval[]): number {
+  return prices.filter((entry) => components(entry).some(([, values]) => values.some((v) => v.unit === "CHF_kWh"))).length;
+}
+
 export function checkDay(day: string, prices: PriceInterval[]): DayCheck {
   const [start, end] = dayBounds(day);
   const issues: string[] = [];
@@ -107,7 +112,7 @@ export function checkDay(day: string, prices: PriceInterval[]): DayCheck {
   const durations = new Set(prices.map((e) => (parseTimestamp(e.end_timestamp).ms - parseTimestamp(e.start_timestamp).ms) / 60_000));
   const resolution = durations.size === 1 ? [...durations][0] : null;
   if (resolution === null) issues.push("intervals have different lengths");
-  const withoutKwh = prices.filter((entry) => !components(entry).some(([, values]) => values.some((v) => v.unit === "CHF_kWh"))).length;
+  const withoutKwh = prices.length - pricedIntervals(prices);
   if (withoutKwh) issues.push(`${withoutKwh} of ${prices.length} intervals have no price per kWh`);
   return { complete: issues.length === 0, issues, resolution_minutes: resolution, interval_count: prices.length, day_length_hours: dayMinutes / 60 };
 }

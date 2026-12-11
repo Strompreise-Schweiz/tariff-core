@@ -21,7 +21,7 @@ Every utility has the same four places, in its own repo or in `utilities/<slug>/
 
 | Folder | Holds |
 |---|---|
-| `data/sources/` | the files of the utility, unchanged: the yearly file, and in `days/` what its day price APIs sent |
+| `data/sources/` | the files of the utility, unchanged: the yearly file, and in `days/` what its day price APIs sent and when |
 | `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/`. `customerGroups` says which tariffs belong together: `standard` is the basic supply of a household |
 
 ```text

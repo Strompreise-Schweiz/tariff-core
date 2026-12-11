@@ -10,6 +10,7 @@ https://data.strompreise-schweiz.ch/<slug>/index.json                 all URLs o
 https://data.strompreise-schweiz.ch/<slug>/tariffs/current.json         all tariffs of the current year, customerGroups: which belong together
 https://data.strompreise-schweiz.ch/<slug>/tariffs/current/<tariff>.json  day prices of a dynamic tariff, today + tomorrow
 https://data.strompreise-schweiz.ch/<slug>/checks.json
+https://data.strompreise-schweiz.ch/<slug>/sources/days/<id>/publications.json  when a day price API published each day
 ```
 
 The site is GitHub Pages: the hub repo `strompreise-schweiz.github.io` is the organization site with the

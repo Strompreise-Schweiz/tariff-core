@@ -49,6 +49,7 @@ export function inHub(root: string): boolean {
  *
  *     sources/<name>.json                       yearly file of the utility, unchanged
  *     sources/days/<id>/<year>/<date>.json      response of a day price API, unchanged
+ *     sources/days/<id>/publications.json       when fetch.ts stored each version of a day
  *     tariffs/<year>.json, current.json         yearly file, repaired and corrected
  *     tariffs/<year>/<tariff>/<date>.json       day prices of a dynamic tariff of <year>.json, corrected
  *     tariffs/current/<tariff>.json             today and tomorrow of a dynamic tariff
@@ -58,6 +59,7 @@ export const paths = {
   data: (root: string) => path.join(root, "data"),
   tariffSource: (root: string, name: string) => path.join(root, "data", "sources", `${name}.json`),
   daySources: (root: string, id: string) => path.join(root, "data", "sources", "days", id),
+  publications: (root: string, id: string) => path.join(root, "data", "sources", "days", id, "publications.json"),
   tariffs: (root: string) => path.join(root, "data", "tariffs"),
   /** The day prices of one dynamic tariff in the yearly file of a year. */
   tariffDays: (root: string, year: number | string, tariff: string) => path.join(root, "data", "tariffs", String(year), tariff),

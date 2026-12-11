@@ -2,13 +2,14 @@
 import { readFileSync } from "node:fs";
 
 import { deepEqual } from "./core/json.ts";
-import { readResponse, splitByDay, type ApiResponse } from "./core/price-day.ts";
+import { pricedIntervals, readResponse, splitByDay, type ApiResponse } from "./core/price-day.ts";
+import type { Publication, PublicationLog } from "./core/publications.ts";
 import { addDays, dayBounds, formatTimestamp, formatUtcZ, inZurich, zurichDate, zurichHour, type Moment } from "./core/time.ts";
 import type { PriceSource, SourceConfig } from "./core/types.ts";
 import { annotate, NO_UTILITY, parseCli } from "./lib/cli.ts";
-import { exists, parseJson, writeFile } from "./lib/files.ts";
+import { exists, parseJson, readJsonIfExists, writeFile } from "./lib/files.ts";
 import { http, HttpError } from "./lib/http.ts";
-import { dayPath, loadConfig, now, paths, utilityRoots } from "./lib/repo.ts";
+import { dayPath, loadConfig, now, paths, SCHEMA_BASE, utilityRoots } from "./lib/repo.ts";
 import { dayOf, storedDay } from "./lib/stored.ts";
 
 const USAGE = `
@@ -25,7 +26,8 @@ Usage, from the root of an org repo, or of the hub repo for every utility in it:
 
 Day prices are fetched for the last days, today and tomorrow. Safe to run several times a day: a
 day is only written again when its prices changed, and a complete day is never replaced by a
-partial one. After alert_after_hour a missing tomorrow fails the run.
+partial one. After alert_after_hour a missing tomorrow fails the run. Every stored version of a day
+is logged in data/sources/days/<id>/publications.json, so it is known when a utility publishes.
 `;
 
 const DEFAULT_BACKFILL_DAYS = 3;
@@ -73,8 +75,22 @@ export async function fetchTariffs(root: string, org: SourceConfig): Promise<str
   return failures;
 }
 
+/**
+ * Add entries to the publication log. One line per entry: the log grows by a few lines a day, and
+ * git diffs stay readable. Entries are only added, never changed.
+ */
+export function logPublications(root: string, source: PriceSource, entries: Publication[]): void {
+  if (!entries.length) return;
+  const file = paths.publications(root, source.id);
+  const log = readJsonIfExists<PublicationLog>(file)?.publications ?? [];
+  const lines = [...log, ...entries].map((entry) => JSON.stringify(entry)).join(",\n    ");
+  const head = JSON.stringify({ $schema: `${SCHEMA_BASE}/publications/v1.schema.json`, source: source.id }, null, 2).slice(0, -2);
+  writeFile(file, `${head},\n  "publications": [\n    ${lines}\n  ]\n}\n`);
+}
+
 /** Store the response for each day it holds, unless that would replace better data. */
-function storeResponse(root: string, source: PriceSource, bytes: Buffer, lastDay: string, label: string): void {
+function storeResponse(root: string, source: PriceSource, bytes: Buffer, lastDay: string, label: string, retrievedAt: string): void {
+  const logged: Publication[] = [];
   const days = splitByDay(readResponse(parseJson<ApiResponse>(bytes), source).prices);
   for (const day of days.keys()) {
     if (day > lastDay || (source.valid_from && day < source.valid_from) || (source.valid_to && day > source.valid_to)) continue;
@@ -89,8 +105,17 @@ function storeResponse(root: string, source: PriceSource, bytes: Buffer, lastDay
       continue;
     }
     writeFile(dayPath(paths.daySources(root, source.id), day), bytes);
+    logged.push({
+      date: day,
+      retrieved_at: retrievedAt,
+      publication_timestamp: fresh.publication_timestamp,
+      intervals: fresh.prices.length,
+      priced: pricedIntervals(fresh.prices),
+      complete: fresh.check.complete,
+    });
     console.log(`[${label}] ${day}: ${before ? "changed" : "new"}${fresh.check.complete ? "" : ` (incomplete: ${fresh.check.issues.join("; ")})`}`);
   }
+  logPublications(root, source, logged);
 }
 
 /** Download the day prices of one source. Returns the failures. */
@@ -110,7 +135,8 @@ export async function fetchPrices(root: string, org: SourceConfig, source: Price
   for (const target of targets) {
     if (target < today && storedDay(root, source, target)?.check.complete) continue;
     try {
-      storeResponse(root, source, await fetchDay(source, target), tomorrow, label);
+      const bytes = await fetchDay(source, target);
+      storeResponse(root, source, bytes, tomorrow, label, formatTimestamp(inZurich(now().ms)));
     } catch (error) { // one failing day must not stop the others
       annotate("warning", `${label} ${target}: ${(error as Error).message}`);
     }
