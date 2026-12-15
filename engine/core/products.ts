@@ -1,15 +1,15 @@
 /**
- * customerGroups of a yearly file: which tariffs belong together for a group of customers. Only ids,
- * nothing is summed, and every tariff stays in tariffs as published.
+ * products of a yearly file: which tariffs a customer has together, such as an energy and a grid
+ * tariff. Only ids, nothing is summed, and every tariff stays in tariffs as published.
  *
- * The group "standard" is the basic customer group of a household: the electricity and the grid tariff
+ * The product "standard" is the basic supply of a household: the electricity and the grid tariff
  * the utility marks with standardBasegroup (VSE 1.0.1). VSE has no field for its metering tariff and its
  * regional fees, so those are read from the names; derived lists them. What the names do not tell is
- * left out. Every other group, such as a dynamic tariff, comes from curation/<year>.json. No Node APIs.
+ * left out. Every other product, such as a dynamic one, comes from curation/<year>.json. No Node APIs.
  */
 import { compareText } from "./json.ts";
 import { usualMetering } from "./metering.ts";
-import type { CuratedGroup, CustomerGroup, Issue, Product, ProductComponent, RegionalTax, Tariff, TariffDocument, TariffType } from "./types.ts";
+import type { CuratedProduct, PublishedProduct, Issue, Product, ProductComponent, RegionalTax, Tariff, TariffDocument, TariffType } from "./types.ts";
 
 const HOUSEHOLD_LEVEL = 7;
 
@@ -129,11 +129,11 @@ export function matchesId(id: string, ids: string[]): boolean {
   return ids.some((given) => id === given || (id.startsWith(`${given}-`) && /^\d+$/.test(id.slice(given.length + 1))));
 }
 
-export const STANDARD_GROUP = "standard";
+export const STANDARD_PRODUCT = "standard";
 const PARTS = ["electricity", "grid", "metering"] as const;
 
 /** The one electricity and the one grid tariff the utility marks as standard, if they fit together. */
-function marked(tariffs: Tariff[]): Pick<CuratedGroup, "electricity" | "grid"> {
+function marked(tariffs: Tariff[]): Pick<CuratedProduct, "electricity" | "grid"> {
   const one = (type: TariffType) => {
     const found = tariffs.filter((t) => t.tariffType === type && t.standardBasegroup === true);
     return found.length === 1 ? found[0] : undefined;
@@ -145,27 +145,27 @@ function marked(tariffs: Tariff[]): Pick<CuratedGroup, "electricity" | "grid"> {
 }
 
 /**
- * The customer groups of a year, and the issues of the curation. "standard" comes from standardBasegroup;
+ * The products of a year, and the issues of the curation. "standard" comes from standardBasegroup;
  * an entry "standard" in the curation changes it, field by field. The other entries are added as given.
- * Metering and regional fees a group does not name are read from the names of the tariffs.
+ * Metering and regional fees a product does not name are read from the names of the tariffs.
  */
-export function customerGroups(tariffs: Tariff[], curated: CuratedGroup[] = []): { groups: CustomerGroup[]; issues: Issue[] } {
+export function publishedProducts(tariffs: Tariff[], curated: CuratedProduct[] = []): { products: PublishedProduct[]; issues: Issue[] } {
   const byId = new Map(tariffs.map((t) => [t.id, t]));
   const issues: Issue[] = [];
-  const entries = curated.some((g) => g.id === STANDARD_GROUP) ? curated : [{ id: STANDARD_GROUP }, ...curated];
-  const groups: CustomerGroup[] = [];
+  const entries = curated.some((p) => p.id === STANDARD_PRODUCT) ? curated : [{ id: STANDARD_PRODUCT }, ...curated];
+  const products: PublishedProduct[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
     const error = (code: string, message: string, params?: Issue["params"]) =>
-      issues.push({ severity: "error", code, message: `customer group ${entry.id}: ${message}`, params: { group: entry.id, ...params } });
-    if (seen.has(entry.id)) error("customer_group_duplicate", "the id is used twice");
+      issues.push({ severity: "error", code, message: `product ${entry.id}: ${message}`, params: { product: entry.id, ...params } });
+    if (seen.has(entry.id)) error("product_duplicate", "the id is used twice");
     seen.add(entry.id);
-    const given = entry.id === STANDARD_GROUP ? { ...marked(tariffs), ...entry } : entry;
+    const given = entry.id === STANDARD_PRODUCT ? { ...marked(tariffs), ...entry } : entry;
     const known = (id: string | undefined, type: TariffType) => {
       if (id === undefined) return undefined;
       const tariff = byId.get(id);
-      if (!tariff) error("customer_group_unknown_tariff", `${type} ${id} is not in the yearly file`, { tariff: id });
-      else if (tariff.tariffType !== type) error("customer_group_wrong_type", `${id} is a ${tariff.tariffType} tariff, not ${type}`, { tariff: id });
+      if (!tariff) error("product_unknown_tariff", `${type} ${id} is not in the yearly file`, { tariff: id });
+      else if (tariff.tariffType !== type) error("product_wrong_type", `${id} is a ${tariff.tariffType} tariff, not ${type}`, { tariff: id });
       return tariff?.tariffType === type ? tariff : undefined;
     };
     const electricity = known(given.electricity, "electricity");
@@ -175,7 +175,7 @@ export function customerGroups(tariffs: Tariff[], curated: CuratedGroup[] = []):
     const metering = given.metering !== undefined ? known(given.metering, "metering") : usualMetering(candidates(tariffs, "metering", level));
     const excluded = given.excludeRegionalFees ?? [];
     for (const id of excluded.filter((id) => !tariffs.some((t) => matchesId(t.id, [id])))) {
-      error("customer_group_unknown_tariff", `excludeRegionalFees: ${id} is not in the yearly file`, { tariff: id });
+      error("product_unknown_tariff", `excludeRegionalFees: ${id} is not in the yearly file`, { tariff: id });
     }
     const fees = given.regionalFees !== undefined
       ? given.regionalFees.filter((id) => known(id, "regional_fees"))
@@ -184,7 +184,7 @@ export function customerGroups(tariffs: Tariff[], curated: CuratedGroup[] = []):
       ...(given.metering === undefined && metering ? ["metering" as const] : []),
       ...(given.regionalFees === undefined && fees.length ? ["regionalFees" as const] : []),
     ];
-    groups.push({
+    products.push({
       id: entry.id,
       name: given.name ?? [electricity, grid].filter((t) => t !== undefined).map((t) => t.tariffName).join(" + "),
       basis: electricity?.standardBasegroup === true && grid?.standardBasegroup === true && electricity.id === given.electricity && grid.id === given.grid
@@ -199,41 +199,41 @@ export function customerGroups(tariffs: Tariff[], curated: CuratedGroup[] = []):
       ...(given.note ? { note: given.note } : {}),
     });
   }
-  return { groups, issues };
+  return { products, issues };
 }
 
 /**
- * A customer group ready for productYear and composeDay: electricity and grid in the total, metering a
- * choice of every metering tariff of the voltage level with the one of the group as the hint, and every
- * regional fee tariff of the level, those of the group as the usual ones.
+ * A published product ready for productYear and composeDay: electricity and grid in the total, metering a
+ * choice of every metering tariff of the voltage level with the one of the product as the hint, and every
+ * regional fee tariff of the level, those of the product as the usual ones.
  */
-export function groupProduct(group: CustomerGroup, tariffs: Tariff[]): Product {
+export function productOf(published: PublishedProduct, tariffs: Tariff[]): Product {
   const byId = new Map(tariffs.map((t) => [t.id, t]));
-  const level = byId.get(group.grid ?? "")?.customerVoltageLevel ?? byId.get(group.electricity ?? "")?.customerVoltageLevel;
+  const level = byId.get(published.grid ?? "")?.customerVoltageLevel ?? byId.get(published.electricity ?? "")?.customerVoltageLevel;
   const components: Product["components"] = {};
   for (const part of PARTS.slice(0, 2)) {
-    const tariff = byId.get(group[part] ?? "");
+    const tariff = byId.get(published[part] ?? "");
     if (!tariff) continue;
     const basis: ProductComponent["basis"] = tariff.standardBasegroup === true ? "standardBasegroup"
-      : candidates(tariffs, part, level).length === 1 ? "only" : group.sourceUrl ? "curated" : "suggested";
+      : candidates(tariffs, part, level).length === 1 ? "only" : published.sourceUrl ? "curated" : "suggested";
     components[part] = { tariff: tariff.id, basis };
   }
   const metering = candidates(tariffs, "metering", level).map((t) => t.id);
   if (metering.length === 1) components.metering = { tariff: metering[0], basis: "only" };
-  if (metering.length > 1) components.metering = { basis: "choice", options: metering, ...(group.metering ? { usual: group.metering } : {}) };
+  if (metering.length > 1) components.metering = { basis: "choice", options: metering, ...(published.metering ? { usual: published.metering } : {}) };
   return {
-    id: group.id,
-    name: group.name,
-    ...(group.id === STANDARD_GROUP ? { default: true } : {}),
-    ...(group.sourceUrl ? { sourceUrl: group.sourceUrl } : {}),
-    ...(group.note ? { note: group.note } : {}),
-    ...(group.selection ? { selection: group.selection } : {}),
+    id: published.id,
+    name: published.name,
+    ...(published.id === STANDARD_PRODUCT ? { default: true } : {}),
+    ...(published.sourceUrl ? { sourceUrl: published.sourceUrl } : {}),
+    ...(published.note ? { note: published.note } : {}),
+    ...(published.selection ? { selection: published.selection } : {}),
     components,
-    regionalFees: { tariffs: candidates(tariffs, "regional_fees", level).map((t) => t.id), usual: group.regionalFees ?? [] },
+    regionalFees: { tariffs: candidates(tariffs, "regional_fees", level).map((t) => t.id), usual: published.regionalFees ?? [] },
   };
 }
 
-/** Every customer group of a yearly file, ready for productYear and composeDay. */
-export function supplyProducts(document: Pick<TariffDocument, "customerGroups" | "tariffs">): Product[] {
-  return (document.customerGroups ?? []).map((group) => groupProduct(group, document.tariffs));
+/** Every product of a yearly file, ready for productYear and composeDay. */
+export function supplyProducts(document: Pick<TariffDocument, "products" | "tariffs">): Product[] {
+  return (document.products ?? []).map((published) => productOf(published, document.tariffs));
 }

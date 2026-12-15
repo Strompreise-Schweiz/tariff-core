@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Strompreise-Schweiz/tariff-core/main/schemas/tariff-document/v1.schema.json",
   "title": "Yearly tariff document",
-  "description": "VSE TariffSubmission (OpenAPI 1.0.1) with additive fields: tariffs[].id, prices.dynamic.sourceUrl, customerGroups and _meta. A consumer of the VSE format can read this file unchanged.",
+  "description": "VSE TariffSubmission (OpenAPI 1.0.1) with additive fields: tariffs[].id, prices.dynamic.sourceUrl, products and _meta. A consumer of the VSE format can read this file unchanged.",
   "type": "object",
   "required": [
     "dsoName",
     "dsoNumber",
     "tariffs",
-    "customerGroups",
+    "products",
     "_meta"
   ],
   "properties": {
@@ -30,11 +30,11 @@
         "$ref": "#/$defs/Tariff"
       }
     },
-    "customerGroups": {
+    "products": {
       "type": "array",
-      "description": "Additive. Which tariffs belong together for a group of customers. Only ids, nothing is summed.",
+      "description": "Additive. Which tariffs a customer has together, such as an energy and a grid tariff. Only ids, nothing is summed.",
       "items": {
-        "$ref": "#/$defs/CustomerGroup"
+        "$ref": "#/$defs/PublishedProduct"
       }
     },
     "_meta": {
@@ -425,7 +425,7 @@
         }
       }
     },
-    "CustomerGroup": {
+    "PublishedProduct": {
       "type": "object",
       "required": [
         "id",
@@ -433,12 +433,12 @@
         "basis"
       ],
       "additionalProperties": false,
-      "description": "Which tariffs belong together for a group of customers, by id. Nothing is summed: a customer of the group pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton and municipality.",
+      "description": "Which tariffs a customer has together, by id. Nothing is summed: a customer of the product pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton and municipality.",
       "properties": {
         "id": {
           "type": "string",
           "pattern": "^[a-z0-9-]+$",
-          "description": "standard is the basic customer group of a household (standardBasegroup). Other groups come from the curation."
+          "description": "standard is the basic supply of a household (standardBasegroup). Other products come from the curation."
         },
         "name": {
           "type": "string",
@@ -488,7 +488,7 @@
             "kind",
             "value"
           ],
-          "description": "How a customer finds out that the group applies, such as an EKZ grid cluster.",
+          "description": "How a customer finds out that the product applies, such as an EKZ grid cluster.",
           "properties": {
             "kind": {
               "type": "string"

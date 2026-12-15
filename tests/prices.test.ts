@@ -10,7 +10,7 @@ import { publicationSummary, publishedDay } from "../engine/core/publications.ts
 import { priceDayIssues, schemaIssues } from "../engine/core/rules.ts";
 import { dayBounds, formatTimestamp, formatUtcZ, inUtc, inZurich, parseTimestamp } from "../engine/core/time.ts";
 import type { PriceDay, Tariff, TariffDocument } from "../engine/core/types.ts";
-import { matchesId, supplyProducts } from "../engine/core/customer-groups.ts";
+import { matchesId, supplyProducts } from "../engine/core/products.ts";
 import { composeDay } from "../engine/core/compose.ts";
 import { build } from "../engine/build.ts";
 import { main as fetchMain } from "../engine/fetch.ts";
@@ -283,13 +283,13 @@ function productRepo(): string {
   return root;
 }
 
-/** What a consumer makes of the published yearly file: a customer group with its total. */
+/** What a consumer makes of the published yearly file: a product with its total. */
 function consumed(root: string, id: string): Obj {
   const document = readJsonFile(path.join(root, "data/tariffs/2026.json")) as TariffDocument;
   return JSON.parse(JSON.stringify(productYear(supplyProducts(document).find((p) => p.id === id)!, document.tariffs)));
 }
 
-const GROUP = { id: "erneuerbar-400d", name: "Energie Erneuerbar + Netz 400D", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400d-ne7" };
+const PRODUCT = { id: "erneuerbar-400d", name: "Energie Erneuerbar + Netz 400D", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400d-ne7" };
 
 test("a dynamic tariff points to the day prices of this project", () => {
   const root = productRepo();
@@ -302,14 +302,14 @@ test("a dynamic tariff points to the day prices of this project", () => {
   assert.ok(checks.tariffs[0].issues.some((i: Obj) => i.code === "dynamic_without_prices" && i.tariff === "electricity-energie-dynamisch-ne7"));
 });
 
-test("a day of a customer group has every component per quarter hour", () => {
+test("a day of a product has every component per quarter hour", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   writeJsonFile(stored(root, "2026-07-02"), makeDay("2026-07-02", { minutes: 60 }));
-  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [GROUP] });
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [PRODUCT] });
   assert.equal(build(root), 0);
   const document = readJsonFile(path.join(root, "data/tariffs/2026.json")) as TariffDocument;
-  assert.deepEqual(document.customerGroups.map((g) => g.id), ["erneuerbar-400d"]);
+  assert.deepEqual(document.products.map((g) => g.id), ["erneuerbar-400d"]);
   const day = readJsonFile(published(root, "2026-07-02")) as PriceDay;
   assert.deepEqual(priceDayIssues("2026-07-02.json", day), []);
   const doc = composeDay("2026-07-02", supplyProducts(document)[0], new Map(document.tariffs.map((t) => [t.id, t])), new Map([[GRID, day.prices]]));
@@ -330,7 +330,7 @@ test("a day whose stored response is deleted disappears", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   writeJsonFile(stored(root, "2026-07-02"), makeDay("2026-07-02"));
-  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [GROUP] });
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [PRODUCT] });
   build(root);
   rmSync(stored(root, "2026-07-02"));
   build(root);
@@ -363,12 +363,12 @@ test("a day of a year without a tariff for its API stays in the sources", () => 
   assert.deepEqual(checks.days[0].withoutTariff, ["2025-12-31"]);
 });
 
-test("a customer group has every component and the total per window", () => {
+test("a product has every component and the total per window", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   writeJsonFile(path.join(root, "curation/2026.json"), {
     year: 2026,
-    customerGroups: [{ id: "standard", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" }],
+    products: [{ id: "standard", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7" }],
   });
   assert.equal(build(root), 0);
   const doc = consumed(root, "standard");
@@ -393,8 +393,8 @@ test("a customer group has every component and the total per window", () => {
       electricity: [{ unit: "CHF_kWh", value: 0.09 }], grid: [{ unit: "CHF_kWh", value: 0.1 }], total: [{ unit: "CHF_kWh", value: 0.19 }] },
   ]);
   assert.deepEqual(doc.total.dynamic, []);
-  const group = readJsonFile(path.join(root, "data/tariffs/2026.json")).customerGroups[0];
-  assert.deepEqual(group, { id: "standard", name: "Energie Erneuerbar + Netz 400ST", basis: "standardBasegroup", electricity: "electricity-energie-erneuerbar-ne7",
+  const product = readJsonFile(path.join(root, "data/tariffs/2026.json")).products[0];
+  assert.deepEqual(product, { id: "standard", name: "Energie Erneuerbar + Netz 400ST", basis: "standardBasegroup", electricity: "electricity-energie-erneuerbar-ne7",
     grid: "grid-netz-400st-ne7", metering: "metering-messung-ne7", regionalFees: ["regional-fees-abgaben-ne7"], derived: ["metering", "regionalFees"] });
 });
 
@@ -430,12 +430,12 @@ test("metering options and the fees by canton and municipality are listed next t
   source.tariffs.push({ ...structuredClone(source.tariffs[6]), tariffName: "Abgabe Zweitzähler", prices: {
     municipalityTaxes: [{ municipalityNumber: 261, municipalityName: "Zürich", municipalityEnergy: [price(0.005)] }] } });
   writeJsonFile(path.join(root, "curation/2026.source.json"), source);
-  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [{
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
     id: "standard", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", metering: "metering-messung-ne7",
   }] });
   assert.equal(build(root), 0);
   const doc = consumed(root, "standard");
-  // The metering tariff of the group is the hint, every metering tariff a choice.
+  // The metering tariff of the product is the hint, every metering tariff a choice.
   assert.deepEqual(doc.components.metering.options.map((o: Obj) => [o.id, o.fixed[0].value]), [["metering-messung-ne7", 5], ["metering-messung-wandler-ne7", 25]]);
   assert.deepEqual([doc.components.metering.basis, doc.components.metering.usual], ["choice", "metering-messung-ne7"]);
   // The total has no regional fees: they depend on the location.
@@ -449,7 +449,7 @@ test("metering options and the fees by canton and municipality are listed next t
   ]);
 });
 
-test("with several metering tariffs the standard group leaves the choice to the customer", () => {
+test("with several metering tariffs the standard product leaves the choice to the customer", () => {
   const root = productRepo();
   setNow("2026-07-02T10:00:00Z");
   const source = ekzLike();
@@ -502,8 +502,8 @@ test("regional fees are listed per location as published, one entry per tariff, 
   ]);
   assert.equal(municipalities[2].entries[1].tariffComment, "für Zweitzähler");
   assert.deepEqual([...notes].sort(), [
-    "Cdorf (3): 2 tariffs named Konzessionsabgabe (konzession, konzession-zweitzaehler), usually variants of one fee: exclude those a household does not pay with excludeRegionalFees of the customer group",
-    "ZH: 2 tariffs named Kantonale Abgaben (kanton-a, kanton-b), usually variants of one fee: exclude those a household does not pay with excludeRegionalFees of the customer group",
+    "Cdorf (3): 2 tariffs named Konzessionsabgabe (konzession, konzession-zweitzaehler), usually variants of one fee: exclude those a household does not pay with excludeRegionalFees of the product",
+    "ZH: 2 tariffs named Kantonale Abgaben (kanton-a, kanton-b), usually variants of one fee: exclude those a household does not pay with excludeRegionalFees of the product",
   ]);
 });
 

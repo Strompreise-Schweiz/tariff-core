@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { customerGroups } from "./core/customer-groups.ts";
+import { publishedProducts } from "./core/products.ts";
 import { applyCuration, assignIds } from "./core/curation.ts";
 import { excludeBrokenTariffs } from "./core/exclusion.ts";
 import { compareText, deepEqual, toJson } from "./core/json.ts";
@@ -48,7 +48,7 @@ Exits with 1 if a year has errors.
 
 // The files of this project follow this version of the VSE definition. Sources may follow any.
 const WRITTEN_VSE_VERSION = "1.0.1";
-const SCHEMA_VERSION = "6.0";
+const SCHEMA_VERSION = "7.0";
 const GENERATOR = { name: "tariff-core", version: engine.version, url: "https://github.com/Strompreise-Schweiz/tariff-core" };
 type RepairedTariff = RepairedDocument["tariffs"][number];
 
@@ -188,7 +188,7 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
         corrections: curated.applied,
       },
       tariffs,
-      customerGroups: [],
+      products: [],
     });
     // A standard tariff that is left out because of an error is marked by the utility: do not say it is not.
     const marked = new Set(tariffs.filter((t) => t.standardBasegroup === true).map((t) => t.tariffType as string));
@@ -199,13 +199,13 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
     };
     // A tariff with an error of its own is left out and listed, so it does not block the rest of the year.
     const { document: remaining, excluded, issues: found } = excludeBrokenTariffs(built, checkYear);
-    // After the exclusion, so a broken tariff costs a customer group and not the year.
-    const grouped = customerGroups(remaining.tariffs, curation.customerGroups);
+    // After the exclusion, so a broken tariff costs a product and not the year.
+    const published = publishedProducts(remaining.tariffs, curation.products);
     const leftOut = new Set(excluded.map((t) => t.id));
-    const groupIssues = grouped.issues.map((i): Issue => (leftOut.has(String(i.params?.tariff))
-      ? { ...i, severity: "warning", code: "customer_group_tariff_left_out", message: `${i.message}: it is left out because of an error of its own` } : i));
-    const issues = [...found, ...applyWaivers(groupIssues, curation.acceptIssues)];
-    const document: TariffDocument = { ...remaining, customerGroups: grouped.groups };
+    const productIssues = published.issues.map((i): Issue => (leftOut.has(String(i.params?.tariff))
+      ? { ...i, severity: "warning", code: "product_tariff_left_out", message: `${i.message}: it is left out because of an error of its own` } : i));
+    const issues = [...found, ...applyWaivers(productIssues, curation.acceptIssues)];
+    const document: TariffDocument = { ...remaining, products: published.products };
     const yearErrors = report(issues, `${org.slug} ${year}`);
     for (const tariff of excluded) annotate("warning", `${org.slug} ${year}: left out ${tariff.id}: ${tariff.problems.join("; ")}`);
     const output = path.join(tariffsDir, `${year}.json`);
@@ -213,10 +213,10 @@ function buildTariffs(root: string, org: SourceConfig, checks: Checks, currentYe
     errors += yearErrors;
     checks.tariffs.push({
       year, published: yearErrors === 0, online: exists(output), repairs: collected.repairs, issues: withOwner(issues, document.tariffs), excluded,
-      ...(!yearErrors ? { customerGroups: document.customerGroups } : {}),
+      ...(!yearErrors ? { products: document.products } : {}),
       ...(exists(output) ? { vse: checkBytes(readFileSync(output)) } : {}),
     });
-    console.log(`[${org.slug}] tariffs ${year}: ${yearErrors ? `not published, ${yearErrors} errors` : `${document.tariffs.length} tariffs, ${document.customerGroups.length} customer groups`}`);
+    console.log(`[${org.slug}] tariffs ${year}: ${yearErrors ? `not published, ${yearErrors} errors` : `${document.tariffs.length} tariffs, ${document.products.length} products`}`);
   }
   const current = path.join(tariffsDir, `${currentYear}.json`);
   const alias = path.join(tariffsDir, "current.json");

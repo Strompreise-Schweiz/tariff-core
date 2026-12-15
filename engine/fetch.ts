@@ -7,7 +7,7 @@ import type { Publication, PublicationLog } from "./core/publications.ts";
 import { addDays, dayBounds, formatTimestamp, formatUtcZ, inZurich, zurichDate, zurichHour, type Moment } from "./core/time.ts";
 import type { PriceSource, SourceConfig } from "./core/types.ts";
 import { annotate, NO_UTILITY, parseCli } from "./lib/cli.ts";
-import { exists, parseJson, readJsonIfExists, writeFile } from "./lib/files.ts";
+import { exists, parseJson, readJsonIfExists, utf16Text, writeFile } from "./lib/files.ts";
 import { http, HttpError } from "./lib/http.ts";
 import { dayPath, loadConfig, now, paths, SCHEMA_BASE, utilityRoots } from "./lib/repo.ts";
 import { dayOf, storedDay } from "./lib/stored.ts";
@@ -58,13 +58,27 @@ async function fetchDay(source: PriceSource, day: string): Promise<Buffer> {
   }
 }
 
-/** Download the yearly files. Returns the failures. */
+/** Whether a yearly file can be parsed. A download link that is gone often answers 200 with a web page. */
+function isReadable(bytes: Buffer): boolean {
+  try {
+    parseJson(utf16Text(bytes) ?? bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Download the yearly files. An answer that is not JSON never replaces one that is. Returns the failures. */
 export async function fetchTariffs(root: string, org: SourceConfig): Promise<string[]> {
   const failures: string[] = [];
   for (const source of org.tariffs.filter((s) => s.enabled !== false && s.url)) {
     try {
       const bytes = await http.fetchBytes(source.url!);
       const file = paths.tariffSource(root, source.name);
+      if (exists(file) && !isReadable(bytes) && isReadable(readFileSync(file))) {
+        failures.push(`${org.slug} tariffs ${source.name}: the answer is not JSON, kept the stored file`);
+        continue;
+      }
       const changed = !exists(file) || !readFileSync(file).equals(bytes);
       if (changed) writeFile(file, bytes);
       console.log(`[${org.slug}] tariffs ${source.name}: ${changed ? "changed" : "unchanged"}`);

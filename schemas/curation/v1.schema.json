@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Strompreise-Schweiz/tariff-core/main/schemas/curation/v1.schema.json",
   "title": "Manual corrections and product mapping (curation/<year>.json)",
-  "description": "Everything a person changes in the data of a utility: corrections of the yearly file, corrections of day prices, customer groups and accepted issues. Every correction needs a reason, so the published files stay traceable.",
+  "description": "Everything a person changes in the data of a utility: corrections of the yearly file, corrections of day prices, products and accepted issues. Every correction needs a reason, so the published files stay traceable.",
   "type": "object",
   "required": [
     "year"
@@ -180,11 +180,11 @@
         }
       }
     },
-    "customerGroups": {
+    "products": {
       "type": "array",
-      "description": "Which tariffs belong together for a group of customers. The entry standard changes the automatic basic customer group field by field; it is only needed if the utility marks no standard tariff, or to exclude a fee. Every other entry is a group of its own, such as a dynamic tariff.",
+      "description": "Which tariffs a customer has together. The entry standard changes the automatic product of the basic supply field by field; it is only needed if the utility marks no standard tariff, or to exclude a fee. Every other entry is a product of its own, such as a dynamic one.",
       "items": {
-        "$ref": "#/$defs/CuratedGroup"
+        "$ref": "#/$defs/CuratedProduct"
       }
     },
     "acceptIssues": {
@@ -212,7 +212,7 @@
     }
   },
   "$defs": {
-    "CuratedGroup": {
+    "CuratedProduct": {
       "type": "object",
       "required": [
         "id"
@@ -245,7 +245,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "The regional fee tariffs of the group. Absent: read from the names."
+          "description": "The regional fee tariffs of the product. Absent: read from the names."
         },
         "excludeRegionalFees": {
           "type": "array",
@@ -253,10 +253,10 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Regional fee tariffs the group does not pay, such as a fee for second meters. An id also covers the tariffs numbered after it (id-2, id-3, …)."
+          "description": "Regional fee tariffs its customers do not pay, such as a fee for second meters. An id also covers the tariffs numbered after it (id-2, id-3, …)."
         },
         "selection": {
-          "$ref": "../tariff-document/v1.schema.json#/$defs/CustomerGroup/properties/selection"
+          "$ref": "../tariff-document/v1.schema.json#/$defs/PublishedProduct/properties/selection"
         },
         "sourceUrl": {
           "type": "string",

@@ -93,36 +93,36 @@ export interface ProductComponent {
 }
 
 /**
- * A customer group in the form productYear and composeDay compute with, made by groupProduct. Not
- * published: the yearly file has customerGroups.
+ * A product in the form productYear and composeDay compute with, made by productOf. Not published:
+ * the yearly file has PublishedProduct, only ids.
  */
 export interface Product extends Open {
   id: string;
   name: string;
-  /** The group "standard". */
+  /** The product "standard". */
   default?: boolean;
   sourceUrl?: string;
   note?: string;
   components: Partial<Record<ProductSlot, ProductComponent>>;
-  /** Every regional fee tariff of the voltage level. usual: those of the group; every other one is optional. */
+  /** Every regional fee tariff of the voltage level. usual: those of the product; every other one is optional. */
   regionalFees: { tariffs: string[]; usual?: string[]; optional?: string[]; sourceUrl?: string; note?: string };
-  selection?: CustomerGroup["selection"];
+  selection?: PublishedProduct["selection"];
 }
 
-/** How a customer finds out that a group applies, such as the grid cluster of EKZ. */
-export interface GroupSelection {
+/** How a customer finds out that a product applies, such as the grid cluster of EKZ. */
+export interface ProductSelection {
   kind: string;
   value: string;
   howToFind?: string;
 }
 
 /**
- * Which tariffs belong together for a group of customers, by id. Nothing is summed. A customer of the
- * group pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton
+ * Which tariffs a customer has together, by id. Nothing is summed. A customer of the product
+ * pays electricity + grid + metering + every entry of the regionalFees tariffs for their canton
  * and municipality.
  */
-export interface CustomerGroup {
-  /** "standard" is the basic customer group of a household. Others come from the curation. */
+export interface PublishedProduct {
+  /** "standard" is the basic supply of a household. Others come from the curation. */
   id: string;
   name: string;
   /** standardBasegroup: electricity and grid are marked by the utility. curation: a person chose them. */
@@ -134,26 +134,26 @@ export interface CustomerGroup {
   regionalFees?: string[];
   /** Parts this project read from the names of the tariffs: nobody stated them. */
   derived?: ("metering" | "regionalFees")[];
-  selection?: GroupSelection;
+  selection?: ProductSelection;
   sourceUrl?: string;
   note?: string;
 }
 
 /**
- * A customer group as written in curation/<year>.json. The entry "standard" changes the automatic group,
+ * A product as written in curation/<year>.json. The entry "standard" changes the automatic product,
  * field by field. Metering and regional fees that are absent are read from the names.
  */
-export interface CuratedGroup {
+export interface CuratedProduct {
   id: string;
   name?: string;
   electricity?: string;
   grid?: string;
   metering?: string;
-  /** The regional fee tariffs of the group. Absent: read from the names. */
+  /** The regional fee tariffs of the product. Absent: read from the names. */
   regionalFees?: string[];
-  /** Regional fee tariffs the group does not pay, such as a fee for second meters. Covers id-2, id-3, … */
+  /** Regional fee tariffs its customers do not pay, such as a fee for second meters. Covers id-2, id-3, … */
   excludeRegionalFees?: string[];
-  selection?: GroupSelection;
+  selection?: ProductSelection;
   sourceUrl?: string;
   note?: string;
 }
@@ -215,8 +215,8 @@ export interface TariffDocument {
     corrections: AppliedCuration[];
   };
   tariffs: Tariff[];
-  /** Which tariffs belong together for a group of customers. "standard" is the basic customer group. */
-  customerGroups: CustomerGroup[];
+  /** Which tariffs a customer has together. "standard" is the basic supply of a household. */
+  products: PublishedProduct[];
 }
 
 export type TariffMatch = Partial<Pick<Tariff, "tariffName" | "tariffType" | "customerVoltageLevel" | "customerType">>;
@@ -239,7 +239,7 @@ export interface Curation {
   removeTariffs?: { match: TariffMatch; reason: string }[];
   addTariffs?: { tariff: Tariff; reason: string; sourceUrl?: string }[];
   prices?: PriceCorrection[];
-  customerGroups?: CuratedGroup[];
+  products?: CuratedProduct[];
   acceptIssues?: Waiver[];
 }
 

@@ -1,9 +1,9 @@
 /**
- * Everything that also runs in the browser: types, repairs, curation, day prices, customer groups and
+ * Everything that also runs in the browser: types, repairs, curation, day prices, products and
  * validation. A website imports from here to check a file with the same rules as the workflows.
  */
 export * from "./types.ts";
-export { customerGroups, distinctTaxes, groupProduct, supplyProducts, usualRegionalFees } from "./customer-groups.ts";
+export { publishedProducts, distinctTaxes, productOf, supplyProducts, usualRegionalFees } from "./products.ts";
 export { composeDay, priceAt } from "./compose.ts";
 export { applyCuration, assignIds } from "./curation.ts";
 export { excludeBrokenTariffs } from "./exclusion.ts";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { assignIds } from "../engine/core/curation.ts";
-import { customerGroups, supplyProducts, usualRegionalFees } from "../engine/core/customer-groups.ts";
+import { publishedProducts, supplyProducts, usualRegionalFees } from "../engine/core/products.ts";
 import { productYear } from "../engine/core/product-year.ts";
 import type { RegionalTax, Tariff } from "../engine/core/types.ts";
 
@@ -61,22 +61,22 @@ function tariffs(): Tariff[] {
   ] as unknown as Tariff[]);
 }
 
-test("the standard group names the tariffs and what was read from the names", () => {
-  assert.deepEqual(customerGroups(tariffs()), { issues: [], groups: [{
+test("the standard product names the tariffs and what was read from the names", () => {
+  assert.deepEqual(publishedProducts(tariffs()), { issues: [], products: [{
     id: "standard", name: "Energie + Netz", basis: "standardBasegroup", electricity: "electricity-energie", grid: "grid-netz-ne7",
     metering: "metering-messung-direkt", regionalFees: ["regional-fees-konzession-ne7"], derived: ["metering", "regionalFees"],
   }] });
-  assert.deepEqual(customerGroups([]).groups, []);
-  // Without a standard tariff there is no group, unless the curation names one.
+  assert.deepEqual(publishedProducts([]).products, []);
+  // Without a standard tariff there is no product, unless the curation names one.
   const unmarked = tariffs().map((t) => ({ ...t, standardBasegroup: false }));
-  assert.deepEqual(customerGroups(unmarked).groups, []);
-  const curated = customerGroups(unmarked, [{ id: "standard", electricity: "electricity-energie", grid: "grid-netz-ne7", metering: "metering-messung-indirekt" }]);
-  assert.deepEqual([curated.groups[0].basis, curated.groups[0].metering, curated.groups[0].derived], ["curation", "metering-messung-indirekt", ["regionalFees"]]);
+  assert.deepEqual(publishedProducts(unmarked).products, []);
+  const curated = publishedProducts(unmarked, [{ id: "standard", electricity: "electricity-energie", grid: "grid-netz-ne7", metering: "metering-messung-indirekt" }]);
+  assert.deepEqual([curated.products[0].basis, curated.products[0].metering, curated.products[0].derived], ["curation", "metering-messung-indirekt", ["regionalFees"]]);
 });
 
-test("a website computes a group with every metering tariff as a choice and the other fees as optional", () => {
+test("a website computes a product with every metering tariff as a choice and the other fees as optional", () => {
   const all = tariffs();
-  const document = { tariffs: all, customerGroups: customerGroups(all).groups };
+  const document = { tariffs: all, products: publishedProducts(all).products };
   const [product, ...others] = supplyProducts(document);
   assert.deepEqual(others, []);
   assert.deepEqual([product.id, product.default, product.components.metering], ["standard", true,

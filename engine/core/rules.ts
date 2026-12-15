@@ -5,7 +5,7 @@
  * No Node APIs: this module also runs in the browser, for example to check a file before upload.
  */
 import { checkDay } from "./price-day.ts";
-import { fitsLevel } from "./customer-groups.ts";
+import { fitsLevel } from "./products.ts";
 import { regionalFeeIssues } from "./regional-fees.ts";
 import { schemaIssues } from "./schemas.ts";
 import type { Issue, Month, PriceDay, Severity, SourceConfig, Tariff, TariffDocument, TimePrice, Waiver, Weekday } from "./types.ts";
@@ -156,17 +156,17 @@ export function documentIssues(document: TariffDocument, year: number, vseId?: s
     issues.push(issue("warning", "standard_tariffs_do_not_fit", `the standard electricity tariff is for level ${electricity.customerVoltageLevel}, the grid tariff for ${grid.customerVoltageLevel}`,
       undefined, { electricity: electricity.customerVoltageLevel!, grid: grid.customerVoltageLevel! }));
   }
-  for (const group of document.customerGroups ?? []) {
+  for (const product of document.products ?? []) {
     for (const type of ["electricity", "grid", "metering"] as const) {
-      const id = group[type];
+      const id = product[type];
       if (id !== undefined && byId.get(id)?.tariffType !== type) {
-        issues.push(issue("error", "customer_group_unknown_tariff", `customer group ${group.id}: ${type} ${id} is not a ${type} tariff of the file`,
-          undefined, { group: group.id, tariff: id }));
+        issues.push(issue("error", "product_unknown_tariff", `product ${product.id}: ${type} ${id} is not a ${type} tariff of the file`,
+          undefined, { product: product.id, tariff: id }));
       }
     }
-    for (const id of (group.regionalFees ?? []).filter((id) => byId.get(id)?.tariffType !== "regional_fees")) {
-      issues.push(issue("error", "customer_group_unknown_tariff", `customer group ${group.id}: ${id} is not a regional fee tariff of the file`,
-        undefined, { group: group.id, tariff: id }));
+    for (const id of (product.regionalFees ?? []).filter((id) => byId.get(id)?.tariffType !== "regional_fees")) {
+      issues.push(issue("error", "product_unknown_tariff", `product ${product.id}: ${id} is not a regional fee tariff of the file`,
+        undefined, { product: product.id, tariff: id }));
     }
   }
   return issues;

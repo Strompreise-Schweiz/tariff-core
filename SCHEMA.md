@@ -6,7 +6,7 @@ and everything published here is built from it plus the corrections of a person.
 
 ```text
 config/source.json                          where the data comes from                   person
-curation/<year>.json                        corrections and customer groups, with reasons  person
+curation/<year>.json                        corrections and products, with reasons         person
 
 data/sources/<name>.json                    yearly file of the utility, unchanged       fetch.ts
 data/sources/days/<id>/<year>/<date>.json   response of a day price API, unchanged      fetch.ts
@@ -29,7 +29,7 @@ Two levels, each a folder:
 | `data/sources/` | What the utility publishes, byte for byte | nobody |
 | `data/tariffs/` | The tariffs, repaired to VSE 1.0.1 and corrected. A dynamic tariff's day prices are next to the yearly file of its year, under the id of the tariff | automatic repairs, `curation/<year>.json` |
 
-Start with `customerGroups` in `data/tariffs/<year>.json`: `standard` names the tariffs of a household in the basic supply.
+Start with `products` in `data/tariffs/<year>.json`: `standard` names the tariffs of a household in the basic supply.
 
 `<date>` is always the Swiss calendar day the prices apply to. `build.ts` works offline and is
 repeatable: it rebuilds every file from `data/sources/` and `curation/`, writes only what changed and
@@ -96,7 +96,7 @@ changes. Every entry needs a `reason`:
 | `removeTariffs` | Drop a tariff | Test tariff in the source |
 | `addTariffs` | Add a missing tariff | Metering tariff is not in the file |
 | `prices` | Replace components of day prices | The API has no metering, add it from the price sheet |
-| `customerGroups` | Which tariffs belong together for a group of customers | Dynamic energy + dynamic grid |
+| `products` | Which tariffs a customer has together | Dynamic energy + dynamic grid |
 | `acceptIssues` | Accept a known issue | The gap is really in the utility's tariff |
 
 ```jsonc
@@ -111,15 +111,15 @@ changes. Every entry needs a `reason`:
 
 A rule that no longer matches anything is an error, so outdated corrections become visible.
 
-The group `standard` needs no entry: `build.ts` makes it from the one electricity and the one grid tariff
-the utility marks with `standardBasegroup`. If the utility marks none or several, there is no group, and
+The product `standard` needs no entry: `build.ts` makes it from the one electricity and the one grid tariff
+the utility marks with `standardBasegroup`. If the utility marks none or several, there is no such product, and
 `checks.json` says so (`no_standard_tariff`). Then an entry `standard` names the two tariffs. An entry
-`standard` changes the automatic group field by field, so it can also only exclude a fee.
+`standard` changes the automatic product field by field, so it can also only exclude a fee.
 
-Every other entry is a group of its own, such as a dynamic tariff or a grid cluster. Only tariff ids:
+Every other entry is a product of its own, such as a dynamic one or one per grid cluster. Only tariff ids:
 
 ```jsonc
-"customerGroups": [
+"products": [
   {
     "id": "standard",
     "excludeRegionalFees": ["regional-fees-...-a78bd5"],   // fees for second meters
@@ -137,7 +137,7 @@ Every other entry is a group of its own, such as a dynamic tariff or a grid clus
 ```
 
 `metering` and `regionalFees` are optional: absent, they are read from the names of the tariffs.
-`excludeRegionalFees` leaves fees out that the group does not pay, such as a fee above 500 MWh a year
+`excludeRegionalFees` leaves fees out that its customers do not pay, such as a fee above 500 MWh a year
 or for second meters. An id also covers the tariffs numbered after it (`-2`, `-3`, …): tariffs of the
 same name, customer group, url and comment get one id with a number each, such as a concession fee
 published as one tariff per group of municipalities.
@@ -168,7 +168,7 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
       }
     }
   }],
-  "customerGroups": [{              // ADDED: which tariffs belong together, see below
+  "products": [{                    // ADDED: which tariffs a customer has together, see below
     "id": "standard",
     "name": "EKZ Energie Erneuerbar + EKZ Netz 400ST",
     "basis": "standardBasegroup",   // marked by the utility; curation: chosen by a person
@@ -179,9 +179,9 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
     "derived": ["metering", "regionalFees"]   // read from the names, nobody stated them
   }],
   "_meta": {                        // ADDED: how the file was built
-    "schemaVersion": "6.0",         // format of this project
+    "schemaVersion": "7.0",         // format of this project
     "vseVersion": "1.0.1",          // VSE definition the file follows
-    "generator": { "name": "tariff-core", "version": "11.0.0", "url": "..." },
+    "generator": { "name": "tariff-core", "version": "12.0.0", "url": "..." },
     "year": 2026,
     "pricesExcludeVat": true,
     "source": [{ "name": "ekz-all", "url": "...", "sha256": "..." }],
@@ -191,15 +191,15 @@ Schema: [`schemas/tariff-document/v1.schema.json`](schemas/tariff-document/v1.sc
 }
 ```
 
-### `customerGroups`: which tariffs belong together
+### `products`: which tariffs a customer has together
 
 Only ids: nothing is summed, and every tariff stays in `tariffs` as published. `standard` is the basic
-customer group of a household (VSE: `standardBasegroup`, by law the customers up to 50 MWh a year at low
-voltage). Other groups come from the curation, such as a dynamic tariff. `derived` names what this
-project read from the names ([`customer-groups.ts`](engine/core/customer-groups.ts)). What is not known
+supply of a household (VSE: `standardBasegroup`, by law for customers up to 50 MWh a year at low
+voltage). Other products come from the curation, such as a dynamic one that a household can choose
+instead. `derived` names what this project read from the names ([`products.ts`](engine/core/products.ts)). What is not known
 is absent.
 
-What a customer of a group pays: **electricity + grid + metering + every entry the tariffs in `regionalFees` have for
+What a customer of a product pays: **electricity + grid + metering + every entry the tariffs in `regionalFees` have for
 its canton and its municipality.** An entry that is repeated exactly counts once.
 
 - `metering` is the usual case, direct metering. The connection decides, so let the customer change it.
@@ -210,7 +210,7 @@ its canton and its municipality.** An entry that is repeated exactly counts once
 
 The issues of the year are in `data/checks.json`, not in the file.
 
-Several parallel variants of a tariff, such as EKZ grid clusters, are separate tariffs and groups. See `docs/decisions.md`.
+Several parallel variants of a tariff, such as EKZ grid clusters, are separate tariffs and products. See `docs/decisions.md`.
 
 The `from` and `to` values are Swiss wall-clock time and do not change at a clock change.
 
@@ -220,9 +220,9 @@ Nothing in the published files is summed. [`engine/core/`](engine/core/) has the
 
 | Function | Gives |
 |---|---|
-| `supplyProducts(document)` | each customer group in the form the two functions below use |
+| `supplyProducts(document)` | each product in the form the two functions below use |
 | `productYear(product, tariffs)` | its monthly prices, its prices per kWh in one set of time windows, its metering options, and the fees by canton and municipality |
-| `composeDay(day, product, tariffs, dayPrices)` | a day of a group with a dynamic tariff, every component per quarter hour |
+| `composeDay(day, product, tariffs, dayPrices)` | a day of a product with a dynamic tariff, every component per quarter hour |
 
 - `basis` of a component says where its choice comes from: `standardBasegroup` (marked by the utility),
   `only` (the only tariff of its type for the voltage level), `curated` (checked by a person, with
@@ -333,7 +333,7 @@ Everything that is wrong, in one place, written by `build.ts` without timestamps
     "repairs": [...],
     "issues": [...],                // errors, warnings, accepted issues with their codes
     "excluded": [...],              // tariffs left out because of errors of their own
-    "customerGroups": [...],        // as in the yearly file
+    "products": [...],              // as in the yearly file
     "vse": {...}                    // the published file vs. VSE
   }],
   "days": [{ "id": "electricity-dynamic",
@@ -386,4 +386,4 @@ Warnings on the standard tariff and on regional fees:
 | `capped_regional_fee` | comments that state a cap, which VSE cannot express. Once per year, with examples |
 
 The hub site serves [`/status.html`](site/status.html), which reads the `checks.json` and the
-current day prices of every utility and shows them in one table, starting with the group standard.
+current day prices of every utility and shows them in one table, starting with the product standard.

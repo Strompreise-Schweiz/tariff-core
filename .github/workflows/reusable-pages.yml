@@ -11,7 +11,7 @@ on:
         description: "Ref of tariff-core to use for the engine"
         required: false
         type: string
-        default: v11
+        default: v12
 
 permissions:
   contents: read

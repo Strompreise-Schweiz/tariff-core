@@ -16,7 +16,7 @@
 import { ORDER, yearlyParts, type Parts } from "./compose.ts";
 import { compareText } from "./json.ts";
 import { MONTHS, WEEKDAYS, windowRanges } from "./rules.ts";
-import { matchesId } from "./customer-groups.ts";
+import { matchesId } from "./products.ts";
 import { feeEntries, implausibleText, isImplausible, statesCap } from "./regional-fees.ts";
 import type {
   CantonFees, ComponentPrice, FeeEntry, MunicipalityFees, Product, ProductComponents, ProductSlot, ProductTotal, ProductWindow, RegionalFees, Tariff, TimePrice,
@@ -179,7 +179,7 @@ function alone(tariffs: Tariff[], notes: Set<string>): { fixed: ComponentPrice[]
  * location, nothing summed. Different names are different fees. Entries of the same name at one
  * location are usually variants of one fee, such as a fee up to and above 500 MWh a year: if more
  * than one of them is not optional, a note names them, so a person can name the one a household pays
- * in the customer group.
+ * in the product.
  */
 export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional: string[] = [], usual?: string[]):
   Pick<RegionalFees, "cantons" | "municipalities"> {
@@ -221,7 +221,7 @@ export function regionalFeesOf(selected: Tariff[], notes: Set<string>, optional:
     for (const [name, same] of Map.groupBy(entries.filter((e) => !e.optional), (e) => e.name)) {
       if (new Set(same.map((e) => e.tariff)).size < 2) continue;
       notes.add(`${label}: ${same.length} tariffs named ${name} (${same.map((e) => e.tariff).join(", ")}), usually variants of one fee: `
-        + "exclude those a household does not pay with excludeRegionalFees of the customer group");
+        + "exclude those a household does not pay with excludeRegionalFees of the product");
     }
   };
   for (const entry of feeEntries(selected).filter(isImplausible)) notes.add(`${implausibleText(entry)}: do not add it to a total`);

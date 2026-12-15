@@ -5,12 +5,14 @@ import { test } from "node:test";
 
 import { applyCuration, assignIds } from "../engine/core/curation.ts";
 import { repairTariffFile } from "../engine/core/tariff-file.ts";
-import { customerGroups } from "../engine/core/customer-groups.ts";
+import { publishedProducts } from "../engine/core/products.ts";
 import { usualMetering } from "../engine/core/metering.ts";
 import { coverageProblems, documentIssues } from "../engine/core/rules.ts";
 import type { Issue, Tariff, TariffDocument, TimePrice } from "../engine/core/types.ts";
 import { build as buildUtility } from "../engine/build.ts";
+import { main as fetchMain } from "../engine/fetch.ts";
 import { parseJson, utf16Text } from "../engine/lib/files.ts";
+import { http } from "../engine/lib/http.ts";
 import { ekzLike, price, readJsonFile, setNow, tempDir, writeJsonFile, type Obj } from "./helpers.ts";
 
 /** Based on the example in NNMV annex 10, including its deviations from the OpenAPI. */
@@ -40,7 +42,7 @@ function build(raw: Obj, curation: Obj = {}, year = 2026): [Obj, Issue[]] {
   assert.deepEqual(problems, []);
   const { tariffs, applied, issues } = applyCuration(repaired.tariffs, curation);
   const document = {
-    dsoName: repaired.dsoName, dsoNumber: repaired.dsoNumber, tariffs: assignIds(tariffs), customerGroups: [],
+    dsoName: repaired.dsoName, dsoNumber: repaired.dsoNumber, tariffs: assignIds(tariffs), products: [],
     _meta: { schemaVersion: "2.0", vseVersion: "1.0.1", generator: { name: "t", version: "0", url: "https://x.example" }, year, pricesExcludeVat: true, source: [], repairs, corrections: applied },
   } as TariffDocument;
   return [document, [...issues, ...documentIssues(document, year)]];
@@ -219,17 +221,17 @@ test("ids are stable", () => {
   assert.deepEqual(build(raw)[0].tariffs.slice(-2).map((t: Obj) => t.id), HASHED_IDS);
 });
 
-test("a customer group names only tariffs of the file, each of its type", () => {
+test("a product names only tariffs of the file, each of its type", () => {
   const [document] = build(ekzLike());
-  const { issues } = customerGroups(document.tariffs, [
+  const { issues } = publishedProducts(document.tariffs, [
     { id: "p", electricity: "grid-netz-400st-ne7", grid: "missing" },
     { id: "p", grid: "grid-netz-400st-ne7", excludeRegionalFees: ["nothing"] },
   ]);
   assert.deepEqual(issues.map((i) => [i.code, i.params?.tariff]), [
-    ["customer_group_wrong_type", "grid-netz-400st-ne7"], ["customer_group_unknown_tariff", "missing"],
-    ["customer_group_duplicate", undefined], ["customer_group_unknown_tariff", "nothing"],
+    ["product_wrong_type", "grid-netz-400st-ne7"], ["product_unknown_tariff", "missing"],
+    ["product_duplicate", undefined], ["product_unknown_tariff", "nothing"],
   ]);
-  document.customerGroups = [{ id: "p", name: "P", basis: "curation", grid: "electricity-energie-erneuerbar-ne7", regionalFees: ["grid-netz-400st-ne7"] }];
+  document.products = [{ id: "p", name: "P", basis: "curation", grid: "electricity-energie-erneuerbar-ne7", regionalFees: ["grid-netz-400st-ne7"] }];
   assert.deepEqual(errors(documentIssues(document as TariffDocument, 2026)).map((i) => i.params?.tariff),
     ["electricity-energie-erneuerbar-ne7", "grid-netz-400st-ne7"]);
 });
@@ -241,8 +243,8 @@ function marked(...names: string[]): Obj {
   return raw;
 }
 
-test("the standard group is made from what the utility marks, and only from an unambiguous pair", () => {
-  const products = (raw: Obj) => customerGroups(build(raw)[0].tariffs).groups;
+test("the standard product is made from what the utility marks, and only from an unambiguous pair", () => {
+  const products = (raw: Obj) => publishedProducts(build(raw)[0].tariffs).products;
   const raw = marked("Energie Erneuerbar", "Netz 400ST");
   const [product, ...more] = products(raw);
   assert.deepEqual(product, { id: "standard", name: "Energie Erneuerbar + Netz 400ST", basis: "standardBasegroup",
@@ -278,17 +280,17 @@ test("the usual metering tariff of a household is direct metering, if the names 
   assert.equal(usual(), undefined);
 });
 
-test("the entry standard of the curation changes the automatic group, field by field", () => {
+test("the entry standard of the curation changes the automatic product, field by field", () => {
   const [document] = build(marked("Energie Erneuerbar", "Netz 400ST"));
-  const { groups } = customerGroups(document.tariffs, [
+  const { products } = publishedProducts(document.tariffs, [
     { id: "standard", name: "Eigenes", grid: "grid-netz-400f-ne7", excludeRegionalFees: ["regional-fees-abgaben-ne7"] },
     { id: "dynamisch", electricity: "electricity-energie-dynamisch-ne7", grid: "grid-netz-400d-ne7", selection: { kind: "cluster", value: "1" } },
   ]);
-  assert.deepEqual(groups.map((g) => [g.id, g.name, g.basis, g.electricity, g.grid, g.regionalFees]), [
+  assert.deepEqual(products.map((p) => [p.id, p.name, p.basis, p.electricity, p.grid, p.regionalFees]), [
     ["standard", "Eigenes", "curation", "electricity-energie-erneuerbar-ne7", "grid-netz-400f-ne7", undefined],
     ["dynamisch", "Energie Dynamisch + Netz 400D", "curation", "electricity-energie-dynamisch-ne7", "grid-netz-400d-ne7", ["regional-fees-abgaben-ne7"]],
   ]);
-  assert.deepEqual(groups[1].selection, { kind: "cluster", value: "1" });
+  assert.deepEqual(products[1].selection, { kind: "cluster", value: "1" });
 });
 
 function repo(source: Obj | string): string {
@@ -402,12 +404,12 @@ test("a tariff with an error of its own is left out and the year is published", 
   assert.equal(year.published, true);
 });
 
-test("a broken standard tariff costs the standard group, not the year", () => {
+test("a broken standard tariff costs the standard product, not the year", () => {
   const raw = marked("Energie Erneuerbar", "Netz 400ST");
   raw.tariffs[0].prices.energy[0].price = 13; // Rappen instead of francs
   const root = repo(raw);
   assert.equal(buildUtility(root), 0);
-  assert.deepEqual(readJsonFile(path.join(root, "data/tariffs/2026.json")).customerGroups, []);
+  assert.deepEqual(readJsonFile(path.join(root, "data/tariffs/2026.json")).products, []);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
   assert.deepEqual(year.excluded[0].issues, [{ code: "implausible_energy_price", params: { price: 13 } }]);
   // The utility does mark an electricity tariff.
@@ -428,19 +430,19 @@ test("checks.json says who has to act on an issue, with the values to translate 
   assert.ok(found("dynamic_without_prices").every(([owner]: string[]) => owner === "project"));
 });
 
-test("a customer group that names a left-out tariff loses it, with a warning", () => {
+test("a product that names a left-out tariff loses it, with a warning", () => {
   const raw = ekzLike();
   raw.tariffs[6].prices.municipalityTaxes[0].municipalityNumber = "#N/A";
   const root = repo(raw);
-  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, customerGroups: [{
+  writeJsonFile(path.join(root, "curation/2026.json"), { year: 2026, products: [{
     id: "p", electricity: "electricity-energie-erneuerbar-ne7", grid: "grid-netz-400st-ne7", regionalFees: ["regional-fees-abgaben-ne7"],
   }] });
   assert.equal(buildUtility(root), 0);
   const year = readJsonFile(path.join(root, "data/checks.json")).tariffs[0];
   assert.deepEqual(year.excluded.map((t: Obj) => t.id), ["regional-fees-abgaben-ne7"]);
-  assert.ok(year.issues.some((i: Obj) => i.code === "customer_group_tariff_left_out" && i.severity === "warning"));
+  assert.ok(year.issues.some((i: Obj) => i.code === "product_tariff_left_out" && i.severity === "warning"));
   const doc = readJsonFile(path.join(root, "data/tariffs/2026.json"));
-  assert.equal(doc.customerGroups[0].regionalFees, undefined);
+  assert.equal(doc.products[0].regionalFees, undefined);
 });
 
 test("windows follow VSE 1.0.1: 23:59 ends the day, from is less than to", () => {
@@ -511,4 +513,21 @@ test("a UTF-16 file is read, also with the newline byte writeFile adds", () => {
     assert.deepEqual(parseJson(utf16Text(data)!), { a: "ä" });
   }
   assert.equal(utf16Text(Buffer.from("{}")), undefined);
+});
+
+test("a web page in place of the yearly file does not replace the stored file", async () => {
+  const root = tempDir();
+  const file = path.join(root, "data/sources/y.json");
+  writeJsonFile(path.join(root, "config/source.json"), {
+    slug: "muster", name: "Muster AG", vse_id: "CH10000000001", website: "https://example.ch",
+    tariffs: [{ name: "y", url: "https://example.ch/y.json" }], prices: [],
+  });
+  const answer = (bytes: Buffer) => { http.fetchBytes = async () => bytes; return fetchMain(["--tariffs"], root); };
+
+  assert.equal(await answer(Buffer.from('{"tariffs":[]}\n')), 0);
+  assert.equal(await answer(Buffer.from("<!DOCTYPE html>\n")), 1);
+  assert.deepEqual(readJsonFile(file), { tariffs: [] });
+  // UTF-16 is readable, and a new JSON file still replaces the old one.
+  assert.equal(await answer(Buffer.from('\uFEFF{"tariffs":[1]}', "utf16le")), 0);
+  assert.deepEqual(parseJson(utf16Text(readFileSync(file))!), { tariffs: [1] });
 });

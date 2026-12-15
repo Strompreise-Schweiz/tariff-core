@@ -13,8 +13,8 @@ from `curation/`, offline:
 
 - `data/tariffs/<year>.json`: all tariffs, repaired and corrected. The day prices of a dynamic tariff
   are an addition to it, in `data/tariffs/<year>/<tariff>/<date>.json` and `tariffs/current/<tariff>.json`.
-- `customerGroups` in it says which tariffs belong together, ids only: `standard` from `standardBasegroup`,
-  others from `customerGroups` in the curation. Nothing published is summed: `supplyProducts`,
+- `products` in it says which tariffs a customer has together, ids only: `standard` from `standardBasegroup`,
+  others from `products` in the curation. Nothing published is summed: `supplyProducts`,
   `productYear` and `composeDay` in `engine/core/` make a price from it.
 
 ## Repos
@@ -34,14 +34,14 @@ The workspace folder holds all repos side by side:
 - Philipp makes the commits himself unless he asks otherwise. Do not commit or push by default.
 - Each repo has its own git history. Group changes per repo and name the order when repos depend on
   each other: `tariff-core` first, because org repos use its workflows.
-- Org repos use the workflows of tariff-core from the major tag (`@v11`), and the workflows check out the
+- Org repos use the workflows of tariff-core from the major tag (`@v12`), and the workflows check out the
   engine of the same tag (`engine-ref`). A release: raise `version` in `package.json`, merge, then tag
   `vX.Y.Z` and move `vX` to it. A breaking change is a new major: set the `engine-ref` default to the new
   tag and switch the org repos to it. See `docs/decisions.md`.
 - Never edit `data/**` by hand, it is generated (except `data/supplier.json` and the logo in the hub).
   To fix data, change `curation/<year>.json`.
 - Never invent tariff values. Mark what is missing or incomplete.
-- The group `standard` comes from `standardBasegroup` in the file of the utility. A new issue code
+- The product `standard` comes from `standardBasegroup` in the file of the utility. A new issue code
   needs an owner in `engine/core/issues.ts`: `utility`, `project` or `none`.
 
 ## Domain rules

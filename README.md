@@ -22,7 +22,7 @@ Every utility has the same four places, in its own repo or in `utilities/<slug>/
 | Folder | Holds |
 |---|---|
 | `data/sources/` | the files of the utility, unchanged: the yearly file, and in `days/` what its day price APIs sent and when |
-| `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/`. `customerGroups` says which tariffs belong together: `standard` is the basic supply of a household |
+| `data/tariffs/` | the tariffs, repaired to VSE 1.0.1 and corrected: `<year>.json`, and the day prices of each dynamic tariff in `<year>/<tariff>/`. `products` says which tariffs a customer has together: `standard` is the basic supply of a household |
 
 ```text
 tariff-core                         hub repo / own repo
@@ -51,8 +51,8 @@ Everything published is built by the workflows. A person changes two files of a 
    | A tariff does not belong in the file, such as a test tariff | `removeTariffs` |
    | A tariff is missing | `addTariffs` |
    | Day prices miss a component, such as metering | `prices` |
-   | The utility marks no standard tariff, or a fee does not apply to households | `customerGroups`, entry `standard` |
-   | Tariffs that belong together, such as a dynamic tariff | `customerGroups`, an entry of its own |
+   | The utility marks no standard tariff, or a fee does not apply to households | `products`, entry `standard` |
+   | Tariffs that belong together, such as a dynamic tariff | `products`, an entry of its own |
    | It really is that way | `acceptIssues` |
 
    A deviation from the VSE format that many utilities share is fixed in the code instead, as a repair in
@@ -112,7 +112,7 @@ Each script prints its options with `--help`. Tests, from this repo: `npm test` 
 
 ```text
 engine/
-  core/        runs in Node and in the browser: types, repairs, curation, day prices, customer groups, validation
+  core/        runs in Node and in the browser: types, repairs, curation, day prices, products, validation
   lib/         Node only: files, repo layout and URLs, HTTP, command line
   *.ts         the scripts the workflows run
 site/          status.html, served by the hub site at data.strompreise-schweiz.ch/status.html

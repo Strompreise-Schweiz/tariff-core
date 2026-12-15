@@ -2,7 +2,7 @@
  * Leaves out tariffs that cannot be published, instead of blocking the whole year. A tariff with an
  * error of its own, such as "#N/A" as municipality number at BKW, is removed from the document and
  * listed in _meta.excluded with the reason. Errors of the document as a whole still block the year,
- * and so does a year in which every tariff has an error. A customer group that names a tariff that is
+ * and so does a year in which every tariff has an error. A product that names a tariff that is
  * left out loses it, with a warning. No Node APIs.
  */
 import type { Issue, Tariff, TariffDocument } from "./types.ts";
